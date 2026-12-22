@@ -1,0 +1,20 @@
+// Hidden checks. node judge.mjs APPDIR
+import { chromium } from 'playwright-core';
+import { pathToFileURL } from 'node:url'; import path from 'node:path';
+const dir = path.resolve(process.argv[2]); const errs = []; const r = {};
+const b = await chromium.launch({ channel: process.env.CH || undefined, executablePath: process.env.CHROME || undefined }); const p = await (await b.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
+p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
+await p.goto(pathToFileURL(dir + '/index.html').href); await p.waitForTimeout(3500);
+const num = s => p.$eval(s, e => e.textContent.trim());
+const [a, c] = await Promise.all(['#pause', '#restart'].map(s => p.locator(s).boundingBox()));
+r.buttons_apart = a.x + a.width <= c.x || c.x + c.width <= a.x || a.y + a.height <= c.y || c.y + c.height <= a.y;
+const msg = await p.locator('#message').boundingBox(); r.message_clear = [a, c].every(q => q.x + q.width <= msg.x || q.y + q.height <= msg.y || msg.y + msg.height <= q.y || msg.x + msg.width <= q.x);
+r.best_shown = /^\d+$/.test(await num('#bestScore, #best-score'));
+const tap = n => p.evaluate(n => { const s = document.querySelector('#sky').getBoundingClientRect(); const m = [...document.querySelectorAll('.meteor:not(.burst)')].find(e => { const q = e.getBoundingClientRect(); return q.top > s.top && q.bottom < s.bottom; }); for (let i = 0; i < n; i++) for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) m.dispatchEvent(new (t.startsWith('p') ? PointerEvent : MouseEvent)(t, { bubbles: true })); return !!m; }, n);
+await tap(1); await p.waitForTimeout(600); const s1 = +await num('#score'); r.single_tap_10 = s1 === 10;
+await tap(4); await p.waitForTimeout(600); const s2 = +await num('#score'); r.rapid_tap_once = s2 - s1 === 10;
+r.best_follows = +await num('#bestScore, #best-score') === s2;
+const click = s => p.click(s, { timeout: 2000 }).then(() => true, () => false);
+r.pause_works = await click('#pause') && (await num('#pause')) !== 'PAUSE'; if (r.pause_works) await click('#pause');
+await click('#restart'); await p.waitForTimeout(200); r.restart_works = (await num('#score')) === '0'; r.six_meteors = await p.locator('.meteor').count() === 6;
+r.no_console_errors = errs.length === 0; console.log(JSON.stringify({ pass: Object.values(r).filter(Boolean).length, of: Object.keys(r).length, r, errs: errs.slice(0, 3) }, null, 1)); await b.close();

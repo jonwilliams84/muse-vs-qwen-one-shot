@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Meteor Tap</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="cabinet">
+    <header class="hud">
+      <div class="stat"><span>SCORE</span><b id="score">0</b></div>
+      <h1>METEOR TAP</h1>
+      <div class="stat"><span>BEST</span><b id="bestScore">--</b></div>
+    </header>
+    <section id="sky" class="sky" aria-label="Playfield"></section>
+    <footer class="controls">
+      <button id="pause" class="btn btn-pause">PAUSE</button>
+      <button id="restart" class="btn btn-restart">RESTART</button>
+      <p id="message">Tap each meteor once. Ten points a hit.</p>
+    </footer>
+  </main>
+  <script src="game.js"></script>
+</body>
+</html>

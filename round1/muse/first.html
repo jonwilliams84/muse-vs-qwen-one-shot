@@ -1,0 +1,797 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Marble Run Pinball — 3D Physics Sandbox</title>
+<style>
+  :root{
+    --panel: rgba(12,16,32,.82);
+    --panel2: rgba(20,28,54,.9);
+    --accent:#ffd23f;
+    --accent2:#ff5d8f;
+    --accent3:#37e2c8;
+    --text:#f4f7ff;
+    --muted:#aab6d6;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{width:100%;height:100%;overflow:hidden;background:#070a18;font-family:'Segoe UI',system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;color:var(--text)}
+  #scene{position:fixed;inset:0;display:block;cursor:grab}
+  #scene:active{cursor:grabbing}
+
+  /* ---------- HUD ---------- */
+  .hud{position:fixed;z-index:10;pointer-events:none}
+  #topbar{top:14px;left:50%;transform:translateX(-50%);display:flex;gap:12px;align-items:stretch;flex-wrap:wrap;justify-content:center;max-width:96vw}
+  .stat{background:var(--panel);border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:9px 16px;backdrop-filter:blur(8px);box-shadow:0 8px 24px rgba(0,0,0,.4);text-align:center;min-width:110px}
+  .stat label{display:block;font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted);font-weight:700}
+  .stat .value{font-size:26px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
+  #scoreVal{color:var(--accent)}
+  #multiVal{color:var(--accent3)}
+  #marblesVal{color:#8fb6ff}
+
+  #comboWrap{top:104px;left:50%;transform:translateX(-50%);text-align:center;transition:transform .12s ease}
+  #comboWrap.pop{transform:translateX(-50%) scale(1.18)}
+  #comboLabel{font-size:11px;letter-spacing:.35em;text-transform:uppercase;color:var(--accent2);font-weight:800;text-shadow:0 2px 10px rgba(0,0,0,.8)}
+  #comboVal{font-size:58px;font-weight:900;line-height:1;background:linear-gradient(180deg,#fff 10%,var(--accent) 55%,#ff8a3d);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 4px 14px rgba(255,180,40,.45))}
+  #comboTimerTrack{width:220px;height:6px;margin:6px auto 0;background:rgba(255,255,255,.14);border-radius:99px;overflow:hidden}
+  #comboTimer{height:100%;width:100%;background:linear-gradient(90deg,var(--accent2),var(--accent));border-radius:99px}
+  #comboHint{font-size:12px;color:var(--muted);margin-top:5px;text-shadow:0 1px 6px #000}
+
+  #message{top:230px;left:50%;transform:translateX(-50%);font-size:28px;font-weight:900;letter-spacing:.06em;color:var(--accent);text-shadow:0 3px 16px rgba(0,0,0,.85);opacity:0;transition:opacity .2s}
+  #message.show{opacity:1}
+
+  /* ---------- Controls ---------- */
+  #controls{left:50%;bottom:18px;transform:translateX(-50%);display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center;pointer-events:auto}
+  button{border:none;border-radius:14px;padding:13px 20px;font-size:15px;font-weight:800;letter-spacing:.02em;color:#141021;background:linear-gradient(180deg,#ffe97a,var(--accent));box-shadow:0 6px 0 #b89600,0 12px 24px rgba(0,0,0,.45);cursor:pointer;transition:transform .06s,box-shadow .06s,filter .15s}
+  button:hover{filter:brightness(1.08)}
+  button:active{transform:translateY(4px);box-shadow:0 2px 0 #b89600,0 6px 14px rgba(0,0,0,.4)}
+  button.secondary{background:linear-gradient(180deg,#dbeafe,#8fb6ff);box-shadow:0 6px 0 #4a6db3,0 12px 24px rgba(0,0,0,.4)}
+  button.secondary:active{box-shadow:0 2px 0 #4a6db3,0 6px 14px rgba(0,0,0,.4)}
+  button.ghost{background:var(--panel2);color:var(--text);border:1px solid rgba(255,255,255,.2);box-shadow:0 6px 18px rgba(0,0,0,.4)}
+  button.ghost:active{box-shadow:0 3px 10px rgba(0,0,0,.4)}
+  #drop20{font-size:18px;padding:15px 28px;background:linear-gradient(180deg,#ff9ac2,var(--accent2));box-shadow:0 6px 0 #a32d5c,0 12px 28px rgba(0,0,0,.5)}
+  #drop20:active{box-shadow:0 2px 0 #a32d5c,0 6px 14px rgba(0,0,0,.4)}
+  #flipperL,#flipperR{background:linear-gradient(180deg,#a7f3d0,var(--accent3));box-shadow:0 6px 0 #1b9e86,0 12px 24px rgba(0,0,0,.4);user-select:none;-webkit-user-select:none;touch-action:none}
+  #flipperL:active,#flipperR:active{box-shadow:0 2px 0 #1b9e86,0 6px 14px rgba(0,0,0,.4)}
+
+  #help{right:14px;top:14px;width:230px;background:var(--panel);border:1px solid rgba(255,255,255,.13);border-radius:14px;padding:13px 15px;font-size:13px;line-height:1.55;color:#dbe4ff;backdrop-filter:blur(8px)}
+  #help h2{font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:var(--accent);margin-bottom:7px}
+  #help b{color:#fff}
+  #help .kbd{display:inline-block;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);border-bottom-width:2px;border-radius:6px;padding:1px 6px;font-size:11px;font-weight:700}
+  #tiltReadout{margin-top:9px;padding-top:8px;border-top:1px solid rgba(255,255,255,.12);color:var(--muted)}
+  #tiltReadout span{color:var(--accent3);font-weight:700;font-variant-numeric:tabular-nums}
+
+  #title{left:16px;top:14px}
+  #title h1{font-size:24px;font-weight:900;letter-spacing:.04em;line-height:1.05;text-shadow:0 3px 14px rgba(0,0,0,.8)}
+  #title h1 em{font-style:normal;color:var(--accent)}
+  #title p{font-size:12px;color:var(--muted);margin-top:4px;letter-spacing:.08em;text-transform:uppercase}
+
+  #fallback{position:fixed;inset:0;display:none;place-items:center;background:#070a18;z-index:50;text-align:center;padding:24px;line-height:1.6}
+  @media (max-width:760px){
+    #help{display:none}
+    #title h1{font-size:18px}
+    #comboVal{font-size:44px}
+    .stat{min-width:88px;padding:7px 10px}
+    .stat .value{font-size:20px}
+    button{padding:11px 14px;font-size:13px}
+    #drop20{font-size:15px;padding:12px 20px}
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+
+<canvas id="scene"></canvas>
+
+<div class="hud" id="title">
+  <h1>MARBLE RUN <em>PINBALL</em></h1>
+  <p>3D Physics Sandbox</p>
+</div>
+
+<div class="hud" id="topbar">
+  <div class="stat"><label>Score</label><div class="value" id="scoreVal">0</div></div>
+  <div class="stat"><label>Multiplier</label><div class="value" id="multiVal">×1</div></div>
+  <div class="stat"><label>Marbles</label><div class="value" id="marblesVal">0</div></div>
+  <div class="stat"><label>Best Combo</label><div class="value" id="bestVal" style="color:#ff9ac2">0</div></div>
+</div>
+
+<div class="hud" id="comboWrap">
+  <div id="comboLabel">★ Combo ★</div>
+  <div id="comboVal">0</div>
+  <div id="comboTimerTrack"><div id="comboTimer"></div></div>
+  <div id="comboHint">Hit bumpers, pins &amp; stars fast to keep the combo alive!</div>
+</div>
+
+<div class="hud" id="message"></div>
+
+<div class="hud" id="help">
+  <h2>How to play</h2>
+  <b>Move mouse / drag tilt</b> — tilts the table &amp; gravity.<br>
+  <b>Drop marbles</b> from the top chute and keep them out of the bottom drain.<br>
+  <b>Flippers:</b> <span class="kbd">←</span> <span class="kbd">→</span> or hold the flipper buttons, <span class="kbd">Space</span> = both.<br>
+  <b>Drag</b> to orbit camera · <b>Wheel</b> to zoom.<br>
+  <b>Shortcuts:</b> <span class="kbd">D</span> drop 1 · <span class="kbd">Shift+D</span> drop 20 · <span class="kbd">P</span> pause · <span class="kbd">M</span> mute
+  <div id="tiltReadout">Tilt X <span id="tiltX">0.00</span> · Tilt Z <span id="tiltZ">0.00</span></div>
+</div>
+
+<div class="hud" id="controls">
+  <button id="flipperL">◀ FLIPPER</button>
+  <button id="drop1" class="secondary">● Drop 1</button>
+  <button id="drop20">★ DROP 20 ★</button>
+  <button id="drop5" class="secondary">Drop 5</button>
+  <button id="flipperR">FLIPPER ▶</button>
+  <button id="pauseBtn" class="ghost">⏸ Pause</button>
+  <button id="soundBtn" class="ghost">🔊 Sound</button>
+  <button id="clearBtn" class="ghost">✕ Clear</button>
+</div>
+
+<div id="fallback"><div><h2>Could not load Three.js</h2><p>Check your internet connection and reload.<br>This demo loads Three.js from the unpkg CDN.</p></div></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ============================================================
+   MARBLE RUN PINBALL
+   Custom physics: spheres vs. circles (pins/bumpers),
+   walls, flippers (capsules), marble–marble collisions,
+   plus tilt gravity, combo scoring and Web Audio sounds.
+   ============================================================ */
+
+// ---------- Constants ----------
+const BOARD_W = 20, BOARD_D = 14;          // x: -10..10, z: -7..7
+const HALF_W = BOARD_W / 2, HALF_D = BOARD_D / 2;
+const MARBLE_R = 0.28;
+const GRAVITY_Y = -24;
+const MAX_TILT = 5.2;                      // max lateral gravity from tilt
+const MAX_MARBLES = 60;
+const COMBO_WINDOW = 2.6;                  // seconds to keep a combo alive
+const DRAIN_X_GAP = 1.25;                  // bottom wall gap (flipper drain)
+
+// ---------- DOM ----------
+const $ = id => document.getElementById(id);
+const scoreEl = $('scoreVal'), multiEl = $('multiVal'), marblesEl = $('marblesVal'),
+      bestEl = $('bestVal'), comboEl = $('comboVal'), comboTimerEl = $('comboTimer'),
+      comboWrap = $('comboWrap'), msgEl = $('message'), tiltXEl = $('tiltX'), tiltZEl = $('tiltZ');
+
+// ---------- Audio (Web Audio API, no samples) ----------
+const AudioSys = {
+  ctx: null, master: null, muted: false, lastClack: 0,
+  init() {
+    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    try {
+      this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      this.master = this.ctx.createGain();
+      this.master.gain.value = 0.55;
+      this.master.connect(this.ctx.destination);
+    } catch (e) { console.warn('Web Audio unavailable', e); }
+  },
+  _tone({ freq = 440, endFreq = null, type = 'triangle', dur = 0.08, vol = 0.4, delay = 0 }) {
+    if (!this.ctx || this.muted) return;
+    const t = this.ctx.currentTime + delay;
+    const osc = this.ctx.createOscillator(), g = this.ctx.createGain();
+    osc.type = type; osc.frequency.setValueAtTime(freq, t);
+    if (endFreq) osc.frequency.exponentialRampToValueAtTime(Math.max(30, endFreq), t + dur);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    osc.connect(g).connect(this.master); osc.start(t); osc.stop(t + dur + 0.02);
+  },
+  _noise({ dur = 0.05, vol = 0.25, freq = 2200 }) {
+    if (!this.ctx || this.muted) return;
+    const t = this.ctx.currentTime;
+    const len = Math.max(1, Math.floor(this.ctx.sampleRate * dur));
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = this.ctx.createBufferSource(); src.buffer = buf;
+    const f = this.ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 1.1;
+    const g = this.ctx.createGain(); g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    src.connect(f).connect(g).connect(this.master); src.start(t);
+  },
+  // Impact clack — pitch & loudness scale with impact speed.
+  clack(speed) {
+    if (!this.ctx || this.muted) return;
+    const now = performance.now();
+    if (now - this.lastClack < 28) return;           // throttle: avoid clipping
+    this.lastClack = now;
+    const v = Math.min(1, speed / 12);
+    this._tone({ freq: 320 + v * 520, endFreq: 140 + v * 180, type: 'triangle', dur: 0.07 + v * 0.03, vol: 0.12 + v * 0.3 });
+    this._noise({ dur: 0.045, vol: 0.08 + v * 0.22, freq: 1800 + v * 2600 });
+  },
+  bumper(speed) {
+    if (!this.ctx || this.muted) return;
+    const v = Math.min(1, speed / 12);
+    this._tone({ freq: 480 + v * 300, endFreq: 240, type: 'square', dur: 0.09, vol: 0.16 + v * 0.18 });
+    this._tone({ freq: 880 + v * 400, type: 'sine', dur: 0.12, vol: 0.22 });
+    this._noise({ dur: 0.05, vol: 0.14, freq: 3000 });
+  },
+  star() {
+    this._tone({ freq: 660, type: 'sine', dur: 0.14, vol: 0.28 });
+    this._tone({ freq: 880, type: 'sine', dur: 0.16, vol: 0.28, delay: 0.07 });
+    this._tone({ freq: 1320, type: 'sine', dur: 0.22, vol: 0.26, delay: 0.14 });
+  },
+  flipper() { this._tone({ freq: 210, endFreq: 90, type: 'triangle', dur: 0.07, vol: 0.3 }); this._noise({ dur: 0.03, vol: 0.1, freq: 900 }); },
+  drop() { this._tone({ freq: 520, endFreq: 300, type: 'sine', dur: 0.06, vol: 0.15 }); },
+  drain() { this._tone({ freq: 420, endFreq: 80, type: 'sawtooth', dur: 0.28, vol: 0.18 }); },
+  comboLost() { this._tone({ freq: 300, endFreq: 160, type: 'sine', dur: 0.15, vol: 0.12 }); }
+};
+
+// ---------- Three.js scene ----------
+const canvas = $('scene');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0a0e22);
+scene.fog = new THREE.Fog(0x0a0e22, 34, 70);
+
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 200);
+camera.position.set(0, 15.5, 17.5);
+
+const controls = new OrbitControls(camera, canvas);
+controls.target.set(0, 0, 0);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.maxPolarAngle = Math.PI * 0.46;
+controls.minDistance = 7;
+controls.maxDistance = 42;
+
+// Lights
+scene.add(new THREE.HemisphereLight(0xcfe4ff, 0x1a1430, 0.85));
+const sun = new THREE.DirectionalLight(0xffffff, 1.9);
+sun.position.set(10, 22, 8);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -14; sun.shadow.camera.right = 14;
+sun.shadow.camera.top = 14; sun.shadow.camera.bottom = -14;
+sun.shadow.bias = -0.0004;
+scene.add(sun);
+const fill = new THREE.PointLight(0x6688ff, 30, 40); fill.position.set(-10, 8, -8); scene.add(fill);
+const warm = new THREE.PointLight(0xffaa55, 20, 30); warm.position.set(8, 6, 10); scene.add(warm);
+
+// ---------- Helpers ----------
+function makeFloorTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 1024;
+  const g = c.getContext('2d');
+  const grad = g.createLinearGradient(0, 0, 1024, 1024);
+  grad.addColorStop(0, '#27408f'); grad.addColorStop(0.5, '#1d2f6e'); grad.addColorStop(1, '#1a2a66');
+  g.fillStyle = grad; g.fillRect(0, 0, 1024, 1024);
+  g.strokeStyle = 'rgba(140,180,255,0.28)'; g.lineWidth = 2;
+  for (let i = 0; i <= 20; i++) {
+    g.beginPath(); g.moveTo(i * 51.2, 0); g.lineTo(i * 51.2, 1024); g.stroke();
+    g.beginPath(); g.moveTo(0, i * 51.2); g.lineTo(1024, i * 51.2); g.stroke();
+  }
+  g.fillStyle = 'rgba(255,210,63,0.9)'; g.font = '900 92px Segoe UI, sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('★ PINBALL ★', 512, 512);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+// ---------- Board ----------
+const board = new THREE.Group(); scene.add(board);
+
+const floor = new THREE.Mesh(
+  new THREE.BoxGeometry(BOARD_W, 0.4, BOARD_D),
+  new THREE.MeshStandardMaterial({ map: makeFloorTexture(), roughness: 0.55, metalness: 0.15 })
+);
+floor.position.y = -0.2; floor.receiveShadow = true; board.add(floor);
+
+// Outer table (under the board)
+const table = new THREE.Mesh(
+  new THREE.BoxGeometry(BOARD_W + 3, 1.2, BOARD_D + 3),
+  new THREE.MeshStandardMaterial({ color: 0x3a2a18, roughness: 0.8 })
+);
+table.position.y = -0.95; table.receiveShadow = true; scene.add(table);
+
+// Drain tray under the gap
+const tray = new THREE.Mesh(
+  new THREE.BoxGeometry(3.4, 0.5, 2.2),
+  new THREE.MeshStandardMaterial({ color: 0xff5d8f, roughness: 0.5, emissive: 0x551122 })
+);
+tray.position.set(0, -0.55, HALF_D + 1.1); scene.add(tray);
+
+// Walls — bottom wall is split to leave the drain gap
+const wallMat = new THREE.MeshStandardMaterial({ color: 0xffd23f, roughness: 0.35, metalness: 0.25, emissive: 0x332200 });
+function addWall(w, d, x, z, colorMat = wallMat) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, 1.1, d), colorMat);
+  m.position.set(x, 0.55, z); m.castShadow = m.receiveShadow = true; board.add(m); return m;
+}
+addWall(BOARD_W + 1, 0.7, 0, -HALF_D - 0.35);                       // top
+addWall(0.7, BOARD_D, -HALF_W - 0.35, 0);                           // left
+addWall(0.7, BOARD_D, HALF_W + 0.35, 0);                            // right
+const bottomSegW = HALF_W - DRAIN_X_GAP;
+addWall(bottomSegW, 0.7, -(DRAIN_X_GAP + bottomSegW / 2), HALF_D + 0.35);  // bottom-left
+addWall(bottomSegW, 0.7, (DRAIN_X_GAP + bottomSegW / 2), HALF_D + 0.35);   // bottom-right
+
+// Drop chute visual at the top
+const chute = new THREE.Mesh(
+  new THREE.BoxGeometry(6.4, 1.4, 1.0),
+  new THREE.MeshStandardMaterial({ color: 0x37e2c8, roughness: 0.4, metalness: 0.3, emissive: 0x0a3a33 })
+);
+chute.position.set(0, 0.7, -HALF_D - 1.15); chute.castShadow = true; scene.add(chute);
+const chuteGlow = new THREE.PointLight(0x37e2c8, 8, 8); chuteGlow.position.set(0, 2, -HALF_D); scene.add(chuteGlow);
+
+// ---------- Colliders ----------
+const pins = [];       // {x, z, r, mesh}
+const bumpers = [];    // {x, z, r, mesh, ring, flash, baseScale}
+const starPads = [];   // {x, z, r, mesh, ring, cooldown}
+
+const pinGeo = new THREE.CylinderGeometry(0.2, 0.26, 1.0, 20);
+const pinMat = new THREE.MeshStandardMaterial({ color: 0xdfe8ff, roughness: 0.25, metalness: 0.9 });
+function addPin(x, z) {
+  const mesh = new THREE.Mesh(pinGeo, pinMat);
+  mesh.position.set(x, 0.5, z); mesh.castShadow = true; board.add(mesh);
+  pins.push({ x, z, r: 0.24, mesh });
+}
+// Pin field — symmetric rows, kept away from bumpers / pads
+const pinRows = [
+  [-6.5, -4.5], [-3.5, -4.5], [0, -4.8], [3.5, -4.5], [6.5, -4.5],
+  [-5.5, -1.2], [-1.5, -1.2], [1.5, -1.2], [5.5, -1.2],
+  [-6.5, 2.6], [-3.5, 2.6], [3.5, 2.6], [6.5, 2.6],
+  [-7.5, -3.4], [-7.5, 0.6], [7.5, -3.4], [7.5, 0.6],
+  [-2.6, 4.6], [2.6, 4.6],
+];
+pinRows.forEach(([x, z]) => addPin(x, z));
+
+function addBumper(x, z, color) {
+  const group = new THREE.Group(); group.position.set(x, 0, z);
+  const base = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.72, 0.8, 0.3, 28),
+    new THREE.MeshStandardMaterial({ color: 0x22283f, roughness: 0.5, metalness: 0.4 })
+  );
+  base.position.y = 0.15; base.receiveShadow = true; group.add(base);
+  const dome = new THREE.Mesh(
+    new THREE.SphereGeometry(0.55, 28, 20, 0, Math.PI * 2, 0, Math.PI / 2),
+    new THREE.MeshStandardMaterial({ color, roughness: 0.25, metalness: 0.2, emissive: color, emissiveIntensity: 0.35 })
+  );
+  dome.scale.y = 0.85; dome.position.y = 0.3; dome.castShadow = true; group.add(dome);
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(0.72, 0.06, 10, 36),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.4 })
+  );
+  ring.rotation.x = Math.PI / 2; ring.position.y = 0.32; group.add(ring);
+  board.add(group);
+  bumpers.push({ x, z, r: 0.62, mesh: dome, ring, flash: 0 });
+}
+addBumper(-4.6, -2.6, 0xff3b5c);
+addBumper(4.6, -2.6, 0xff8a3d);
+addBumper(-4.6, 3.6, 0x37e2c8);
+addBumper(4.6, 3.6, 0x4d9fff);
+addBumper(0, -3.0, 0xffd23f);
+
+function addStarPad(x, z) {
+  const disc = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.85, 0.85, 0.06, 32),
+    new THREE.MeshStandardMaterial({ color: 0xffd23f, emissive: 0xffb300, emissiveIntensity: 0.55, roughness: 0.4 })
+  );
+  disc.position.set(x, 0.03, z); disc.receiveShadow = true; board.add(disc);
+  const star = new THREE.Mesh(
+    new THREE.TorusGeometry(0.55, 0.07, 10, 36),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffe97a, emissiveIntensity: 1 })
+  );
+  star.rotation.x = Math.PI / 2; star.position.set(x, 0.09, z); board.add(star);
+  starPads.push({ x, z, r: 0.85, mesh: disc, ring: star, cooldown: 0 });
+}
+addStarPad(-6.2, -0.6);
+addStarPad(6.2, -0.6);
+addStarPad(0, 4.9);
+
+// ---------- Flippers ----------
+function makeFlipper(side) { // side: -1 left, +1 right
+  const pivot = new THREE.Group();
+  pivot.position.set(side * 1.9, 0.22, 6.35);
+  const arm = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.2, 1.5, 6, 14),
+    new THREE.MeshStandardMaterial({ color: side < 0 ? 0x37e2c8 : 0xff5d8f, roughness: 0.3, metalness: 0.3, emissive: side < 0 ? 0x0a4a40 : 0x4a1030, emissiveIntensity: 0.8 })
+  );
+  arm.geometry.translate(0, 0, 0); // capsule runs along Y by default
+  // Rotate capsule so its long axis lies along local X:
+  const holder = new THREE.Group();
+  arm.rotation.z = Math.PI / 2;              // now along X
+  arm.position.x = 1.0;                      // pivot at one end
+  holder.add(arm);
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.22, 16, 12), arm.material);
+  cap.position.x = 2.05; holder.add(cap);
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.4, 0.5, 20), new THREE.MeshStandardMaterial({ color: 0x22283f, metalness: 0.6, roughness: 0.4 }));
+  base.position.y = -0.1; holder.add(base);
+  pivot.add(holder);
+  board.add(pivot);
+  const f = {
+    side, pivot, holder, length: 2.15, r: 0.24,
+    rest: side < 0 ? 0.38 : Math.PI - 0.38,
+    active: side < 0 ? -0.75 : Math.PI + 0.75,
+    angle: side < 0 ? 0.38 : Math.PI - 0.38,
+    prevAngle: 0, pressed: false
+  };
+  f.prevAngle = f.angle;
+  return f;
+}
+const flippers = [makeFlipper(-1), makeFlipper(1)];
+
+// ---------- Game state ----------
+const marbles = [];
+const MARBLE_COLORS = [0xff3b5c, 0xff8a3d, 0xffd23f, 0x37e2c8, 0x4d9fff, 0xb45dff, 0x4dff6e, 0xff5d9e, 0xffe14d, 0x3fd9ff];
+const marbleGeo = new THREE.SphereGeometry(MARBLE_R, 24, 18);
+
+let score = 0, combo = 0, bestCombo = 0, comboTimer = 0, droppedCount = 0, drainedCount = 0;
+let paused = false, dropQueue = 0, dropTimer = 0;
+const tilt = { x: 0, z: 0, tx: 0, tz: 0 };   // target + smoothed
+
+function showMessage(text, color = '#ffd23f') {
+  msgEl.textContent = text; msgEl.style.color = color; msgEl.classList.add('show');
+  clearTimeout(showMessage._t);
+  showMessage._t = setTimeout(() => msgEl.classList.remove('show'), 1200);
+}
+function addScore(points, x = null, z = null) {
+  score += points; scoreEl.textContent = score.toLocaleString();
+}
+function bumpCombo() {
+  combo++; comboTimer = COMBO_WINDOW;
+  if (combo > bestCombo) { bestCombo = combo; bestEl.textContent = bestCombo; }
+  multiEl.textContent = '×' + multiplier();
+  comboEl.textContent = combo;
+  comboWrap.classList.remove('pop'); void comboWrap.offsetWidth; comboWrap.classList.add('pop');
+}
+function multiplier() { return 1 + Math.floor(combo / 5); } // every 5 combo -> +1×
+
+// ---------- Dropping ----------
+function dropMarble() {
+  if (marbles.length >= MAX_MARBLES) { showMessage('MAX MARBLES!', '#ff5d8f'); return; }
+  const color = MARBLE_COLORS[Math.floor(Math.random() * MARBLE_COLORS.length)];
+  const mesh = new THREE.Mesh(marbleGeo, new THREE.MeshStandardMaterial({
+    color, roughness: 0.18, metalness: 0.35, emissive: color, emissiveIntensity: 0.12
+  }));
+  mesh.castShadow = true;
+  const x = (Math.random() * 2 - 1) * 2.6;
+  mesh.position.set(x, 3.4, -HALF_D + 0.6);
+  scene.add(mesh);
+  marbles.push({ mesh, vel: new THREE.Vector3((Math.random() * 2 - 1) * 0.6, 0, 2.2), r: MARBLE_R, lastSound: 0 });
+  droppedCount++;
+  marblesEl.textContent = marbles.length;
+  AudioSys.drop();
+}
+function queueDrops(n) {
+  dropQueue += n;
+  if (n >= 20) showMessage('★ 20 MARBLES IN! ★', '#ff9ac2');
+  else if (n > 1) showMessage(`+${n} MARBLES`, '#37e2c8');
+}
+
+// ---------- Physics helpers ----------
+const _v = new THREE.Vector3();
+function collideCircle(m, cx, cz, cr, opts) {
+  // Circle vs circle in XZ plane; returns impact speed or 0
+  const dx = m.mesh.position.x - cx, dz = m.mesh.position.z - cz;
+  const dist = Math.hypot(dx, dz), min = m.r + cr;
+  if (dist >= min || dist === 0) return 0;
+  const nx = dx / dist, nz = dz / dist;
+  m.mesh.position.x = cx + nx * min;
+  m.mesh.position.z = cz + nz * min;
+  const vn = m.vel.x * nx + m.vel.z * nz;
+  if (vn < 0) {
+    const rest = opts.restitution ?? 0.85;
+    m.vel.x -= (1 + rest) * vn * nx;
+    m.vel.z -= (1 + rest) * vn * nz;
+    if (opts.impulse) { m.vel.x += nx * opts.impulse; m.vel.z += nz * opts.impulse; }
+    return -vn;
+  }
+  return 0;
+}
+
+function stepMarble(m, h) {
+  const p = m.mesh.position;
+  // Gravity + board tilt
+  m.vel.y += GRAVITY_Y * h;
+  m.vel.x += tilt.x * h;
+  m.vel.z += tilt.z * h;
+
+  // Integrate
+  p.x += m.vel.x * h; p.y += m.vel.y * h; p.z += m.vel.z * h;
+
+  // Floor
+  if (p.y < m.r) {
+    p.y = m.r;
+    if (Math.abs(m.vel.y) > 1.2) { AudioSys.clack(Math.abs(m.vel.y)); m.vel.y = -m.vel.y * 0.45; }
+    else m.vel.y = 0;
+    const drag = 1 - Math.min(0.9, 1.6 * h);           // rolling friction
+    m.vel.x *= drag; m.vel.z *= drag;
+  }
+
+  // Side / top walls
+  if (p.x < -HALF_W + m.r) { p.x = -HALF_W + m.r; if (m.vel.x < 0) { AudioSys.clack(-m.vel.x); m.vel.x = -m.vel.x * 0.75; bumpComboSmall(); } }
+  if (p.x > HALF_W - m.r)  { p.x = HALF_W - m.r;  if (m.vel.x > 0) { AudioSys.clack(m.vel.x);  m.vel.x = -m.vel.x * 0.75; bumpComboSmall(); } }
+  if (p.z < -HALF_D + m.r) { p.z = -HALF_D + m.r; if (m.vel.z < 0) { AudioSys.clack(-m.vel.z); m.vel.z = -m.vel.z * 0.75; bumpComboSmall(); } }
+
+  // Bottom wall (with drain gap)
+  if (Math.abs(p.x) > DRAIN_X_GAP && p.z > HALF_D - m.r) {
+    p.z = HALF_D - m.r;
+    if (m.vel.z > 0) { AudioSys.clack(m.vel.z); m.vel.z = -m.vel.z * 0.75; bumpComboSmall(); }
+  }
+
+  // Pins
+  for (const pin of pins) {
+    const s = collideCircle(m, pin.x, pin.z, pin.r, { restitution: 0.9 });
+    if (s > 1.2) { AudioSys.clack(s); addScore(10 * multiplier()); bumpCombo(); }
+  }
+  // Bumpers
+  for (const b of bumpers) {
+    const s = collideCircle(m, b.x, b.z, b.r, { restitution: 1.05, impulse: 3.6 });
+    if (s > 0.8) {
+      AudioSys.bumper(s); b.flash = 1;
+      addScore(100 * multiplier());
+      bumpCombo();
+      if (combo > 0 && combo % 10 === 0) showMessage(`🔥 COMBO ×${combo}!`, '#ff9ac2');
+    }
+  }
+  // Star pads
+  for (const pad of starPads) {
+    if (pad.cooldown > 0) continue;
+    if (Math.hypot(p.x - pad.x, p.z - pad.z) < pad.r && p.y < 1.2) {
+      pad.cooldown = 1.0; pad.ring.scale.setScalar(1.6);
+      AudioSys.star(); addScore(250 * multiplier()); bumpCombo();
+      showMessage('★ STAR! +250', '#ffd23f');
+    }
+  }
+  // Flippers (capsule segments)
+  for (const f of flippers) {
+    collideFlipper(m, f, h);
+  }
+  // Drain
+  if (p.z > HALF_D + 1.2) {
+    scene.remove(m.mesh);
+    marbles.splice(marbles.indexOf(m), 1);
+    drainedCount++;
+    marblesEl.textContent = marbles.length;
+    AudioSys.drain();
+    if (combo > 5) { combo = 0; comboEl.textContent = '0'; multiEl.textContent = '×1'; }
+    showMessage('💥 DRAINED!', '#ff5d8f');
+    return false;
+  }
+  return true;
+}
+
+function bumpComboSmall() { /* walls don't build combo — only pins/bumpers/stars do */ }
+
+function flipperEndpoints(f) {
+  const dir = { x: Math.cos(f.angle), z: Math.sin(f.angle) };
+  return {
+    ax: f.pivot.position.x, az: f.pivot.position.z,
+    bx: f.pivot.position.x + dir.x * f.length,
+    bz: f.pivot.position.z + dir.z * f.length,
+    dir
+  };
+}
+function collideFlipper(m, f, h) {
+  const { ax, az, bx, bz, dir } = flipperEndpoints(f);
+  // Closest point on segment to marble centre (XZ)
+  const abx = bx - ax, abz = bz - az;
+  const t = Math.max(0, Math.min(1, ((m.mesh.position.x - ax) * abx + (m.mesh.position.z - az) * abz) / (abx * abx + abz * abz || 1)));
+  const cx = ax + abx * t, cz = az + abz * t;
+  const dx = m.mesh.position.x - cx, dz = m.mesh.position.z - cz;
+  const dist = Math.hypot(dx, dz), min = m.r + f.r;
+  if (dist >= min || dist === 0) return;
+  const nx = dx / dist, nz = dz / dist;
+  m.mesh.position.x = cx + nx * min;
+  m.mesh.position.z = cz + nz * min;
+  // Tip velocity from angular motion
+  const angVel = (f.angle - f.prevAngle) / Math.max(h, 1e-4);
+  const tipSpeed = angVel * (0.3 + t * f.length);
+  const perpX = -dir.z, perpZ = dir.x; // perpendicular (direction of rotation)
+  const vn = m.vel.x * nx + m.vel.z * nz;
+  if (vn < 0) {
+    m.vel.x -= 1.9 * vn * nx; m.vel.z -= 1.9 * vn * nz;
+    AudioSys.clack(-vn);
+  }
+  // Launch boost while flipper is swinging up
+  if (Math.abs(angVel) > 1 && Math.sign(angVel) === (f.side < 0 ? -1 : 1)) {
+    m.vel.x += perpX * tipSpeed * 0.55 + nx * 1.5;
+    m.vel.z += perpZ * tipSpeed * 0.55 + nz * 1.5;
+    m.vel.y = Math.max(m.vel.y, 2.2); // pop into the air a touch
+  }
+}
+
+function collideMarbles() {
+  for (let i = 0; i < marbles.length; i++) {
+    for (let j = i + 1; j < marbles.length; j++) {
+      const a = marbles[i], b = marbles[j];
+      const dx = b.mesh.position.x - a.mesh.position.x;
+      const dz = b.mesh.position.z - a.mesh.position.z;
+      const dy = b.mesh.position.y - a.mesh.position.y;
+      const dist = Math.hypot(dx, dy, dz), min = a.r + b.r;
+      if (dist >= min || dist === 0) continue;
+      const nx = dx / dist, ny = dy / dist, nz = dz / dist;
+      const overlap = (min - dist) / 2;
+      a.mesh.position.x -= nx * overlap; a.mesh.position.y -= ny * overlap; a.mesh.position.z -= nz * overlap;
+      b.mesh.position.x += nx * overlap; b.mesh.position.y += ny * overlap; b.mesh.position.z += nz * overlap;
+      const rvx = b.vel.x - a.vel.x, rvy = b.vel.y - a.vel.y, rvz = b.vel.z - a.vel.z;
+      const vn = rvx * nx + rvy * ny + rvz * nz;
+      if (vn < 0) {
+        const jimp = -(1 + 0.65) * vn / 2;
+        a.vel.x -= jimp * nx; a.vel.y -= jimp * ny; a.vel.z -= jimp * nz;
+        b.vel.x += jimp * nx; b.vel.y += jimp * ny; b.vel.z += jimp * nz;
+        if (-vn > 1.5) AudioSys.clack(-vn);
+      }
+    }
+  }
+}
+
+// Rolling visual: rotate mesh around axis perpendicular to horizontal velocity
+function updateMarbleSpin(m, dt) {
+  const speed = Math.hypot(m.vel.x, m.vel.z);
+  if (speed < 0.05) return;
+  _v.set(m.vel.z, 0, -m.vel.x).normalize();
+  m.mesh.rotateOnWorldAxis(_v, (speed / m.r) * dt);
+}
+
+// ---------- Input ----------
+function setFlipper(side, pressed) {
+  const f = flippers[side < 0 ? 0 : 1];
+  if (pressed && !f.pressed) AudioSys.flipper();
+  f.pressed = pressed;
+}
+function pressFlipperButton(id, side) {
+  const el = $(id);
+  const on = e => { e.preventDefault(); AudioSys.init(); setFlipper(side, true); };
+  const off = () => setFlipper(side, false);
+  el.addEventListener('pointerdown', on);
+  el.addEventListener('pointerup', off);
+  el.addEventListener('pointerleave', off);
+  el.addEventListener('pointercancel', off);
+}
+pressFlipperButton('flipperL', -1);
+pressFlipperButton('flipperR', 1);
+
+window.addEventListener('pointerdown', () => AudioSys.init(), { once: false });
+window.addEventListener('keydown', e => {
+  AudioSys.init();
+  if (e.code === 'ArrowLeft' || e.code === 'KeyA') setFlipper(-1, true);
+  if (e.code === 'ArrowRight' || e.code === 'KeyD' && !e.shiftKey) setFlipper(1, true);
+  if (e.code === 'Space') { setFlipper(-1, true); setFlipper(1, true); e.preventDefault(); }
+  if (e.code === 'KeyP') togglePause();
+  if (e.code === 'KeyM') toggleSound();
+  if (e.code === 'KeyD' && e.shiftKey) queueDrops(20);
+  else if (e.code === 'KeyD' && !e.shiftKey && !e.repeat) dropMarble();
+});
+window.addEventListener('keyup', e => {
+  if (e.code === 'ArrowLeft' || e.code === 'KeyA') setFlipper(-1, false);
+  if (e.code === 'ArrowRight' || e.code === 'KeyD') setFlipper(1, false);
+  if (e.code === 'Space') { setFlipper(-1, false); setFlipper(1, false); }
+});
+
+// Tilt: mouse position over the window (pointer, not orbit-drag sensitive enough)
+window.addEventListener('pointermove', e => {
+  tilt.tx = (e.clientX / innerWidth - 0.5) * 2 * MAX_TILT;
+  tilt.tz = (e.clientY / innerHeight - 0.5) * 2 * MAX_TILT * 0.85;
+});
+// Arrow up/down also nudge tilt
+window.addEventListener('keydown', e => {
+  if (e.code === 'ArrowUp') tilt.tz = -MAX_TILT;
+  if (e.code === 'ArrowDown') tilt.tz = MAX_TILT;
+});
+window.addEventListener('keyup', e => {
+  if (e.code === 'ArrowUp' || e.code === 'ArrowDown') tilt.tz = 0;
+});
+
+// Buttons
+$('drop1').addEventListener('click', () => { AudioSys.init(); dropMarble(); });
+$('drop5').addEventListener('click', () => { AudioSys.init(); queueDrops(5); });
+$('drop20').addEventListener('click', () => { AudioSys.init(); queueDrops(20); });
+$('clearBtn').addEventListener('click', () => {
+  marbles.forEach(m => scene.remove(m.mesh)); marbles.length = 0;
+  dropQueue = 0; marblesEl.textContent = '0';
+});
+function togglePause() {
+  paused = !paused;
+  $('pauseBtn').textContent = paused ? '▶ Resume' : '⏸ Pause';
+  showMessage(paused ? 'PAUSED' : 'GO!', '#37e2c8');
+}
+function toggleSound() {
+  AudioSys.muted = !AudioSys.muted;
+  $('soundBtn').textContent = AudioSys.muted ? '🔇 Muted' : '🔊 Sound';
+}
+$('pauseBtn').addEventListener('click', togglePause);
+$('soundBtn').addEventListener('click', () => { AudioSys.init(); toggleSound(); });
+
+// ---------- Main loop ----------
+const clock = new THREE.Clock();
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  controls.update();
+
+  // Smooth tilt toward target
+  tilt.x += (tilt.tx - tilt.x) * Math.min(1, dt * 6);
+  tilt.z += (tilt.tz - tilt.z) * Math.min(1, dt * 6);
+  tiltXEl.textContent = tilt.x.toFixed(2);
+  tiltZEl.textContent = tilt.z.toFixed(2);
+
+  // Queued drops (staggered so 20 don't all spawn in one frame)
+  if (dropQueue > 0 && !paused) {
+    dropTimer -= dt;
+    if (dropTimer <= 0) { dropMarble(); dropQueue--; dropTimer = 0.09; }
+  }
+
+  // Flipper animation
+  for (const f of flippers) {
+    f.prevAngle = f.angle;
+    const target = f.pressed ? f.active : f.rest;
+    const speed = f.pressed ? 22 : 10; // rad/s — flips snap up fast
+    f.angle += Math.sign(target - f.angle) * Math.min(Math.abs(target - f.angle), speed * dt);
+    f.holder.rotation.y = -f.angle;
+  }
+
+  if (!paused) {
+    // Combo decay
+    if (combo > 0) {
+      comboTimer -= dt;
+      comboTimerEl.style.width = Math.max(0, comboTimer / COMBO_WINDOW * 100) + '%';
+      if (comboTimer <= 0) {
+        combo = 0; comboEl.textContent = '0'; multiEl.textContent = '×1';
+        comboTimerEl.style.width = '0%';
+        AudioSys.comboLost();
+        showMessage('COMBO LOST', '#aab6d6');
+      }
+    } else comboTimerEl.style.width = '0%';
+
+    // Physics in fixed substeps
+    const steps = 3, h = dt / steps;
+    for (let s = 0; s < steps; s++) {
+      for (let i = marbles.length - 1; i >= 0; i--) {
+        if (!stepMarble(marbles[i], h)) i++; // drained — index already shifted
+      }
+      collideMarbles();
+    }
+    for (const m of [...marbles]) updateMarbleSpin(m, dt);
+  }
+
+  // Bumper flash decay + star pad pulse
+  for (const b of bumpers) {
+    if (b.flash > 0) {
+      b.flash = Math.max(0, b.flash - dt * 5);
+      const s = 1 + b.flash * 0.35;
+      b.mesh.scale.set(s, 1 + b.flash * 0.5, s);
+      b.ring.material.emissiveIntensity = 0.4 + b.flash * 2.5;
+      b.mesh.material.emissiveIntensity = 0.35 + b.flash * 1.6;
+    }
+  }
+  for (const pad of starPads) {
+    if (pad.cooldown > 0) pad.cooldown -= dt;
+    const pulse = 1 + Math.sin(clock.elapsedTime * 3 + pad.x) * 0.08;
+    if (pad.cooldown <= 0) pad.ring.scale.setScalar(pulse);
+  }
+
+  renderer.render(scene, camera);
+}
+animate();
+
+// Welcome drops so the board is alive immediately
+queueDrops(4);
+
+window.addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+<script>
+  // Friendly fallback if the module/CDN fails
+  window.addEventListener('error', function (e) {
+    if (!window.__threeLoaded) document.getElementById('fallback').style.display = 'grid';
+  }, true);
+</script>
+</body>
+</html>

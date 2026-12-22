@@ -1,0 +1,11 @@
+{
+  "name": "muse-vs-qwen-one-shot",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check:qwen": "CH=chrome node round2/checker/judge.mjs round2/qwen",
+    "check:muse": "CH=chrome node round2/checker/judge.mjs round2/muse",
+    "check:broken": "CH=chrome node round2/checker/judge.mjs round2/broken"
+  },
+  "dependencies": { "playwright-core": "^1.50.0" }
+}

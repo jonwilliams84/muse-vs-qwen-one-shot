@@ -1,0 +1,29 @@
+The attached reference image is ref.jpg in the current folder. Open it with your image tool first.
+
+Create a complete, self-contained single-page HTML file using Three.js (loaded via ES module CDN with an importmap for three and three/addons/ pinned to a single matching version like 0.165.0 on cdn.jsdelivr.net or unpkg) that renders a cinematic, choreographed 3D space sequence: a Death Star fly-in, a high-speed dogfight through the equatorial trench, and a dramatic zoom-out where the superlaser destroys Earth.
+Reference Image Fidelity (Multimodal Requirement)
+Analyze the attached reference image of the Death Star and faithfully recreate its visual identity purely through 3D geometry, procedural Canvas textures, and GLSL shaders (do NOT reference or load the image file in code):
+Silhouette & Proportions: Match the reference image's exact superlaser dish diameter relative to the sphere, its upper-hemisphere placement, its concave depth, and the width/recess of the equatorial trench.
+Surface Detailing: Replicate the reference's specific metallic color palette, tonal variation between large armor plates, dense micro-greeble patterns, concentric dish rings/emitter spokes, and subtle clusters of tiny illuminated surface windows/lights.
+Lighting Mood: Match the harsh, high-contrast directional rim lighting and deep shadow terminator seen in the reference image.
+Technical & Visual Requirements
+100% Self-Contained: All HTML, CSS, JS, GLSL shaders, and procedural textures (Death Star albedo/bump/roughness/emissive maps, Earth continents/clouds/magma cracks, starfield) must live inside one .html file with zero external image or model URLs.
+Post-Processing: Use EffectComposer, RenderPass, and UnrealBloomPass tuned so engine thrusters, laser bolts, surface lights, the superlaser beam, and planetary explosions have cinematic sci-fi bloom without washing out the Death Star's metallic detail.
+Procedural 3D Assets:
+Death Star: High-segment metallic sphere with a true concave superlaser dish (built via vertex displacement or custom Lathe/CSG-style recessed geometry, not just a flat circle), equatorial trench cutout, procedural panel/greeble bump & emissive city-light maps.
+Trench Environment: A high-detail linear trench corridor (toggled or seamlessly transitioned during Act 2 to avoid floating-point/scale clipping) lined with layered greeble wall panels, rotating turbolaser towers, exhaust vents, and subtle point lights.
+Starfighters: Stylized low-poly X-Wings (angled S-foils, glowing red/orange engine trails) and TIE Fighters (hexagonal solar panels, glowing green cockpit/cannon accents) with banking/evasive flight physics.
+Earth: Positioned in the distance with procedural oceans, continents, animated cloud layer, night-side city lights, and a custom Fresnel atmospheric blue glow shader.
+Starfield: Multi-layered particle starfield with subtle color temperature variation (blue/white/amber stars) for depth.
+Choreographed Cinematic Timeline (~38 seconds, smoothly animated)
+Use a smooth Catmull-Rom spline and eased camera controller (with subtle handheld camera shake during explosions and flybys) across four acts:
+1. Act 1 — The Fly-In (0–8s): Start far out in deep space with a slow, ominous push-in toward the Death Star, matching the lighting angle of the reference image as the concave superlaser dish catches the starlight.
+2. Act 2 — Dogfight & Trench Run (8–20s): Sweep dynamically into the equatorial trench behind a squad of X-Wings pursued by TIE Fighters. Render crisscrossing red and green laser bolts, turbolaser flak bursts from the trench walls, and spark/explosion particle bursts as ships bank at high speed.
+3. Act 3 — Zoom-Out & Superlaser Charge (20–29s): Rapidly pull back and orbit out of the trench to frame the Death Star (foreground) and Earth (midground). Eight thin glowing green tributary beams converge from the outer rim of the concave dish into a blinding focal point, then fire a massive, pulsing green superlaser beam straight into Earth.
+4. Act 4 — Earth Destruction (29–38s): On impact, trigger a blinding flash, animated glowing magma fissures spider-webbing across Earth's crust, a massive expanding shockwave ring, and a high-count particle explosion scattering glowing planetary debris into space.
+UI, Controls & Web Audio
+Cinematic Presentation: Subtle top/bottom black letterbox bars and a minimal, semi-transparent sci-fi HUD showing the current Act title, a clickable timeline scrubber (or Act 1–4 jump buttons for easy inspection), and a "Replay" button.
+Synthesized Web Audio API: Start with a sleek "Launch Sequence" overlay button (to satisfy browser autoplay rules) that triggers the timeline alongside procedural audio: deep space sub-rumble, Doppler fighter flyby whooshes, iconic pitch-swept laser pew blasts, a rising harmonic superlaser charge hum, and a layered sub-bass planetary detonation.
+Performance: Target smooth 60fps, handle window resizing cleanly, and ensure "Replay" resets all particles, Earth's intact state, camera splines, and audio cleanly without memory leaks.
+
+Save it as index.html in the current folder.
