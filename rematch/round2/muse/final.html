@@ -1,0 +1,937 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Wire Router</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: #0a0d13;
+    color: #dbe6f5;
+    font-family: ui-sans-system, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    min-height: 100dvh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  #wrap {
+    width: min(94vw, 720px, calc(100dvh - 235px));
+    min-width: 260px;
+    padding: 10px 0;
+    text-align: center;
+  }
+  h1 {
+    margin: 0 0 10px;
+    font-size: 20px;
+    letter-spacing: 4px;
+    font-weight: 700;
+    color: #eaf2ff;
+  }
+  #controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 12px;
+  }
+  button {
+    background: #16202f;
+    color: #eaf2ff;
+    border: 1px solid #2c3d57;
+    border-radius: 8px;
+    padding: 8px 14px;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    cursor: pointer;
+  }
+  button:hover { background: #1f2c42; border-color: #4a6a9a; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  #sizeWrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    letter-spacing: 1px;
+  }
+  input[type="range"] { width: 110px; accent-color: #38bdf8; }
+  canvas {
+    display: block;
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    background: #10151f;
+    border: 1px solid #2c3d57;
+    border-radius: 10px;
+    touch-action: none;
+    cursor: pointer;
+  }
+  #status {
+    margin-top: 12px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 16px;
+    letter-spacing: 1px;
+    min-height: 22px;
+    color: #9fd0ff;
+  }
+  #status.solved { color: #5cf08a; font-weight: 700; }
+  #status.failed { color: #ff7b8a; font-weight: 700; }
+  .hint { margin: 6px 0 0; font-size: 12px; color: #7d8ea6; }
+</style>
+</head>
+<body>
+<main id="wrap">
+  <h1>WIRE ROUTER</h1>
+  <div id="controls">
+    <button id="routeBtn" type="button">ROUTE ALL</button>
+    <button id="newBtn" type="button">NEW BOARD</button>
+    <button id="clearBtn" type="button">CLEAR</button>
+    <label id="sizeWrap">SIZE
+      <input type="range" id="size" min="5" max="14" step="1" value="8">
+      <span id="sizeVal">8&times;8</span>
+    </label>
+  </div>
+  <canvas id="board"></canvas>
+  <div id="status">READY</div>
+  <p class="hint">Drag from a pin to its partner to route by hand. Drag back along a wire to shorten it.</p>
+</main>
+
+<script>
+"use strict";
+
+/* ============================== SOLVER ==============================
+   Complete depth-first search. Pairs are routed one at a time; the next
+   pair is the most constrained one. Inside a pair, the path is grown
+   with Warnsdorff ordering (fewest onward moves first). Pruning:
+   - target reachability from the current head,
+   - endpoint-degree check for every unrouted pin next to a placed cell,
+   - after each completed pair, every remaining pair's pins must still
+     be connected through free cells,
+   - in improvement mode, a global length bound (lower bounds are the
+     Manhattan distances of the unrouted pairs).
+   The search is a generator: with yieldMs > 0 it yields snapshots of
+   the current partial routing so the page can animate it; with
+   yieldMs = 0 it runs flat out.
+===================================================================== */
+
+function* searchGen(board, opts) {
+  const N = board.size;
+  const NN = N * N;
+  const pairs = board.pairs.map(function (p) {
+    return { id: p.id, from: p.from[0] * N + p.from[1], to: p.to[0] * N + p.to[1] };
+  });
+  const P = pairs.length;
+  const DIRS = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+
+  // owner: -1 free, -2 unrouted pin, >=0 index of routed pair
+  const owner = new Int16Array(NN).fill(-1);
+  const pinPair = new Int16Array(NN).fill(-1);
+  pairs.forEach(function (p, i) {
+    owner[p.from] = -2; owner[p.to] = -2;
+    pinPair[p.from] = i; pinPair[p.to] = i;
+  });
+  function manhattan(a, b) {
+    return Math.abs((a / N | 0) - (b / N | 0)) + Math.abs((a % N) - (b % N));
+  }
+  function nbrs(cell) {
+    const r = cell / N | 0, c = cell % N;
+    const out = [];
+    for (let d = 0; d < 4; d++) {
+      const nr = r + DIRS[d][0], nc = c + DIRS[d][1];
+      if (nr >= 0 && nr < N && nc >= 0 && nc < N) out.push(nr * N + nc);
+    }
+    return out;
+  }
+  // Precomputed neighbours for every cell, so the hot search never
+  // allocates arrays or recomputes geometry.
+  const NEIGH = new Array(NN);
+  for (let cell = 0; cell < NN; cell++) NEIGH[cell] = nbrs(cell);
+  const lb = pairs.map(function (p) { return manhattan(p.from, p.to) + 1; }); // min cells, pins included
+  const routed = new Uint8Array(P);
+  const paths = new Array(P).fill(null);
+  let routedLen = 0;           // cells used by completed paths
+  let bestTotal = Infinity;
+  let bestPaths = null;        // array of index-paths, or null
+  if (opts.improve && opts.initialBest) {
+    bestTotal = opts.initialBest.total;
+    bestPaths = opts.initialBest.paths.map(function (p) { return p.slice(); });
+  }
+  const deadline = opts.deadline;
+  const yieldMs = opts.yieldMs || 0;
+  const nodeBudget = (opts.nodeBudget != null) ? opts.nodeBudget : Infinity;
+  const randomized = !!opts.random;
+  let aborted = false;
+  let steps = 0;
+  let lastYield = 0;
+  let activePath = null;
+
+  const seen = new Uint32Array(NN);
+  let seenToken = 0;
+
+  function freeDeg(cell) {
+    let n = 0;
+    const ns = NEIGH[cell];
+    for (let i = 0; i < ns.length; i++) if (owner[ns[i]] === -1) n++;
+    return n;
+  }
+  function lbSumUnrouted(except) {
+    let s = 0;
+    for (let i = 0; i < P; i++) if (!routed[i] && i !== except) s += lb[i];
+    return s;
+  }
+  // Can target still be reached from head through free cells?
+  // (head itself is owned by the current wire; its neighbours are what matters.)
+  function reachable(head, target) {
+    seenToken++;
+    const stack = [head];
+    seen[head] = seenToken;
+    while (stack.length) {
+      const x = stack.pop();
+      const ns = NEIGH[x];
+      for (let i = 0; i < ns.length; i++) {
+        const y = ns[i];
+        if (y === target) return true;
+        if (owner[y] === -1 && seen[y] !== seenToken) {
+          seen[y] = seenToken;
+          stack.push(y);
+        }
+      }
+    }
+    return false;
+  }
+  // After a pair is routed, every other unrouted pair must still connect.
+  function remainingConnected(except) {
+    for (let i = 0; i < P; i++) {
+      if (routed[i] || i === except) continue;
+      seenToken++;
+      const from = pairs[i].from, to = pairs[i].to;
+      const stack = [from];
+      seen[from] = seenToken;
+      let ok = false;
+      while (stack.length && !ok) {
+        const x = stack.pop();
+        const ns = NEIGH[x];
+        for (let j = 0; j < ns.length; j++) {
+          const y = ns[j];
+          if (y === to) { ok = true; break; }
+          if (owner[y] === -1 && seen[y] !== seenToken) {
+            seen[y] = seenToken;
+            stack.push(y);
+          }
+        }
+      }
+      if (!ok) return false;
+    }
+    return true;
+  }
+  // Any unrouted pin adjacent to the just-placed cell must keep a free neighbour.
+  // The current target is exempt: the head can step straight onto it.
+  function endpointOK(placed, target) {
+    const ns = NEIGH[placed];
+    for (let i = 0; i < ns.length; i++) {
+      const y = ns[i];
+      if (y === target) continue;
+      if (pinPair[y] >= 0 && owner[y] === -2) {
+        const yn = NEIGH[y];
+        let ok = false;
+        for (let j = 0; j < yn.length; j++) {
+          if (owner[yn[j]] === -1) { ok = true; break; }
+        }
+        if (!ok) return false;
+      }
+    }
+    return true;
+  }
+
+  function* snap() {
+    if (yieldMs > 0) {
+      const now = Date.now();
+      if (now - lastYield >= yieldMs) {
+        lastYield = now;
+        yield {
+          completed: paths.map(function (p) { return p ? p.slice() : null; }),
+          current: activePath ? { pi: activePi, path: activePath.slice() } : null
+        };
+      }
+    }
+  }
+  let activePi = -1;
+
+  // Pre-check: a pin with no free neighbour and no adjacent partner can
+  // never be routed. (A pin with exactly one free neighbour is still fine:
+  // the wire leaves through that neighbour and may return through it.)
+  function initOK() {
+    for (let i = 0; i < P; i++) {
+      for (let e = 0; e < 2; e++) {
+        const pin = e === 0 ? pairs[i].from : pairs[i].to;
+        const other = e === 0 ? pairs[i].to : pairs[i].from;
+        let freeN = 0, adjToOther = false;
+        const ns = NEIGH[pin];
+        for (let j = 0; j < ns.length; j++) {
+          if (owner[ns[j]] === -1) freeN++;
+          if (ns[j] === other) adjToOther = true;
+        }
+        if (freeN === 0 && !adjToOther) return false;
+      }
+    }
+    return true;
+  }
+
+  function* dfsPair() {
+    if (aborted) return false;
+    let done = true;
+    for (let i = 0; i < P; i++) if (!routed[i]) { done = false; break; }
+    if (done) {
+      if (!opts.improve) {
+        bestTotal = routedLen;
+        bestPaths = paths.map(function (p) { return p.slice(); });
+        return true;
+      }
+      if (routedLen < bestTotal) {
+        bestTotal = routedLen;
+        bestPaths = paths.map(function (p) { return p.slice(); });
+      }
+      return false; // keep searching for something shorter
+    }
+    // Improve mode: the pick is still fully explored, but once its path
+    // cannot beat the best total we can stop without trying other picks.
+    if (opts.improve) {
+      let minLb = Infinity;
+      for (let i = 0; i < P; i++) if (!routed[i] && lb[i] < minLb) minLb = lb[i];
+      if (routedLen + minLb >= bestTotal) return false;
+    }
+    if (opts.improve && routedLen + lbSumUnrouted(-1) >= bestTotal) return false;
+
+    // Most constrained unrouted pair first: the pair whose worst endpoint
+    // has the fewest free neighbours, then the smallest total, then the
+    // shortest Manhattan distance.
+    let pick = -1, pickMin = Infinity, pickSum = Infinity, pickLb = Infinity;
+    for (let i = 0; i < P; i++) {
+      if (routed[i]) continue;
+      const df = freeDeg(pairs[i].from), dt = freeDeg(pairs[i].to);
+      const mn = Math.min(df, dt), sum = df + dt;
+      if (mn < pickMin || (mn === pickMin && (sum < pickSum || (sum === pickSum && lb[i] < pickLb)))) {
+        pick = i; pickMin = mn; pickSum = sum; pickLb = lb[i];
+      }
+    }
+    if (pick < 0) return false;
+    const p = pick;
+    // Try the more constrained endpoint first, then the other one.
+    const starts = freeDeg(pairs[p].from) <= freeDeg(pairs[p].to)
+      ? [pairs[p].from, pairs[p].to]
+      : [pairs[p].to, pairs[p].from];
+    for (let s = 0; s < 2; s++) {
+      const start = starts[s];
+      const target = start === pairs[p].from ? pairs[p].to : pairs[p].from;
+      const path = [start];
+      owner[start] = p;
+      activePi = p;
+      const found = yield* dfsPath(p, start, target, path);
+      owner[start] = -2;
+      activePi = -1;
+      if (found) return true;
+    }
+    return false;
+  }
+
+  const slack = (opts.slack != null) ? opts.slack : Infinity;
+
+  function* dfsPath(p, start, target, path) {
+    activePath = path;
+    // Per-pair length cap: steps may exceed the Manhattan distance by at
+    // most `slack`. Callers retry with larger slack until one succeeds,
+    // which keeps the search complete while killing long detours early.
+    if (path.length - 1 > manhattan(start, target) + slack) {
+      activePath = null;
+      return false;
+    }
+    const head = path[path.length - 1];
+    const cands = [];
+    const ns = NEIGH[head];
+    for (let i = 0; i < ns.length; i++) {
+      const y = ns[i];
+      if ((y === target && owner[y] === -2) || owner[y] === -1) {
+        let onward = 0;
+        const yn = NEIGH[y];
+        for (let j = 0; j < yn.length; j++) {
+          if (yn[j] === target || owner[yn[j]] === -1) onward++;
+        }
+        if (y !== target && onward === 0) continue;
+        cands.push({ y: y, onward: onward, dist: manhattan(y, target) });
+      }
+    }
+    // Greedy shortest first: prefer steps that reduce the Manhattan
+    // distance to the target, then steps that keep the most exits open.
+    // This finds short routes early instead of wandering around the board.
+    cands.sort(function (a, b) { return (a.dist - b.dist) || (a.onward - b.onward); });
+    if (randomized) {
+      // Shuffle only among near-ties so a restart explores a different
+      // neighbourhood without abandoning the greedy bias entirely.
+      for (let i = cands.length - 1; i > 0; i--) {
+        const j = (Math.random() * (i + 1)) | 0;
+        const t = cands[i]; cands[i] = cands[j]; cands[j] = t;
+      }
+      cands.sort(function (a, b) { return (a.dist - b.dist); });
+    }
+    for (let ci = 0; ci < cands.length; ci++) {
+      if (aborted) return false;
+      if ((++steps & 511) === 0) {
+        if (Date.now() > deadline || steps > nodeBudget) { aborted = true; return false; }
+      }
+      const y = cands[ci].y;
+      if (opts.improve && routedLen + path.length + 1 + lbSumUnrouted(p) >= bestTotal) continue;
+      owner[y] = p;
+      path.push(y);
+      yield* snap();
+      let ok = true;
+      if (opts.improve && routedLen + path.length + lbSumUnrouted(p) >= bestTotal) ok = false;
+      if (ok && y !== target && !(endpointOK(y, target) && reachable(y, target))) ok = false;
+      if (ok && y === target) {
+        if (remainingConnected(p) || allRoutedExcept(p)) {
+          paths[p] = path.slice();
+          routed[p] = 1;
+          routedLen += path.length;
+          yield* snap();
+          const found = yield* dfsPair();
+          routed[p] = 0;
+          paths[p] = null;
+          routedLen -= path.length;
+          if (found) { path.pop(); return true; }
+        }
+      } else if (ok) {
+        if (yield* dfsPath(p, start, target, path)) { path.pop(); return true; }
+      }
+      owner[y] = (y === target) ? -2 : -1;
+      path.pop();
+      yield* snap();
+    }
+    activePath = null;
+    return false;
+  }
+
+  function allRoutedExcept(except) {
+    for (let i = 0; i < P; i++) if (i !== except && !routed[i]) return false;
+    return true;
+  }
+
+  function toCells(idxPath) {
+    return idxPath.map(function (c) { return [c / N | 0, c % N]; });
+  }
+
+  const t0 = Date.now();
+  const found = initOK() ? yield* dfsPair() : false;
+  const ms = Date.now() - t0;
+  if (!found && !bestPaths) return { solved: false, ms: ms, paths: {}, total: Infinity, aborted: aborted };
+  const outPaths = {};
+  for (let i = 0; i < P; i++) outPaths[pairs[i].id] = toCells(bestPaths[i]);
+  return { solved: true, ms: ms, paths: outPaths, total: bestTotal, indexPaths: bestPaths };
+}
+
+// Drive a search generator to completion, ignoring animation snapshots.
+function drive(gen) {
+  let r;
+  do { r = gen.next(); } while (!r.done);
+  return r.value;
+}
+
+function solveBoard(board, budgetMs) {
+  const t0 = Date.now();
+  const LIMIT = t0 + 20000;
+  let first = null;
+  // 1) A quick deterministic cap-0 pass with a short deadline: boards
+  //    whose wires all fit their Manhattan distance solve instantly.
+  //    It must not eat the whole budget, since a cap-0 failure can be
+  //    expensive to prove.
+  if (Date.now() < LIMIT) {
+    const r = drive(searchGen(board, {
+      improve: false, deadline: t0 + 1500, yieldMs: 0, slack: 0
+    }));
+    if (r.solved) first = r;
+  }
+  // 2) Randomized restarts with a node budget each: on dense boards the
+  //    deterministic order can spend forever in one bad subtree, while
+  //    shuffled restarts find a full routing quickly.
+  if (!first) {
+    while (Date.now() < LIMIT) {
+      const r = drive(searchGen(board, {
+        improve: false, deadline: LIMIT, yieldMs: 0,
+        slack: 8, random: true, nodeBudget: 60000
+      }));
+      if (r.solved) { first = r; break; }
+      if (Date.now() > LIMIT - 3000) break; // leave time for the exact pass
+    }
+  }
+  // 3) Exact uncapped pass as the completeness guarantee.
+  if (!first && Date.now() < LIMIT) {
+    const r = drive(searchGen(board, {
+      improve: false, deadline: LIMIT, yieldMs: 0, slack: Infinity
+    }));
+    if (r.solved) first = r;
+  }
+  // 4) Last resort: randomized restarts with a looser slack, for boards
+  //    whose routes need bigger detours than the phase-2 cap allows.
+  if (!first && Date.now() < LIMIT) {
+    while (Date.now() < LIMIT) {
+      const r = drive(searchGen(board, {
+        improve: false, deadline: LIMIT, yieldMs: 0,
+        slack: Infinity, random: true, nodeBudget: 60000
+      }));
+      if (r.solved) { first = r; break; }
+    }
+  }
+  if (!first) {
+    return { solved: false, ms: Date.now() - t0, paths: {} };
+  }
+  // Keep improving (branch and bound) until the improvement budget is used.
+  const improveUntil = t0 + (budgetMs || 5000);
+  if (Date.now() < improveUntil) {
+    const second = drive(searchGen(board, {
+      improve: true,
+      initialBest: { total: first.total, paths: first.indexPaths },
+      deadline: improveUntil,
+      yieldMs: 0
+    }));
+    if (second.solved && second.total < first.total) {
+      return { solved: true, ms: Date.now() - t0, paths: second.paths };
+    }
+  }
+  return { solved: true, ms: Date.now() - t0, paths: first.paths };
+}
+
+/* ========================= RANDOM BOARD ============================
+   Carve self-avoiding random walks one pair at a time. The walks
+   themselves are a solution, so the board is certain to be solvable.
+===================================================================== */
+function randomBoard(size) {
+  size = Math.max(5, Math.min(14, Math.floor(size) || 8));
+  let target = Math.min(14, Math.max(3, Math.round(size * 1.15)));
+  for (let count = target; count >= 3; count--) {
+    const attempt = tryGenerate(size, count);
+    if (attempt) return attempt;
+  }
+  // Fallback that always works: three short walks.
+  return tryGenerate(size, 3) || { size: size, pairs: [] };
+}
+
+function tryGenerate(size, count) {
+  const NN = size * size;
+  const used = new Uint8Array(NN);
+  const pairs = [];
+  const DIRS = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+  function nbrs(cell) {
+    const r = cell / size | 0, c = cell % size;
+    const out = [];
+    for (let d = 0; d < 4; d++) {
+      const nr = r + DIRS[d][0], nc = c + DIRS[d][1];
+      if (nr >= 0 && nr < size && nc >= 0 && nc < size) out.push(nr * size + nc);
+    }
+    return out;
+  }
+  for (let k = 0; k < count; k++) {
+    let placed = false;
+    for (let attempt = 0; attempt < 200 && !placed; attempt++) {
+      const start = (Math.random() * NN) | 0;
+      if (used[start]) continue;
+      const targetLen = 3 + ((Math.random() * (size + 2)) | 0); // 3 .. size+3 cells
+      const path = [start];
+      const inPath = new Set([start]);
+      while (path.length < targetLen) {
+        const free = nbrs(path[path.length - 1]).filter(function (y) {
+          return !used[y] && !inPath.has(y);
+        });
+        if (!free.length) break;
+        const nxt = free[(Math.random() * free.length) | 0];
+        path.push(nxt);
+        inPath.add(nxt);
+      }
+      if (path.length >= 2) {
+        path.forEach(function (c) { used[c] = 1; });
+        pairs.push({
+          id: String.fromCharCode(65 + k),
+          from: [path[0] / size | 0, path[0] % size],
+          to: [path[path.length - 1] / size | 0, path[path.length - 1] % size]
+        });
+        placed = true;
+      }
+    }
+    if (!placed) return null;
+  }
+  return { size: size, pairs: pairs };
+}
+
+/* ============================== UI ============================== */
+
+let currentBoard = null;
+let handPaths = {};      // id -> [[r,c],...] completed by hand / final solver result
+let drag = null;         // {pairIdx, path}
+let searching = false;
+let animSnapshot = null; // {completed: indexPaths|null[], current: {pi, path}|null}
+let animToken = 0;
+let pulseStart = 0;
+
+function paletteColor(i, lightness) {
+  // Golden-angle hues: consecutive pair letters land far apart on the wheel.
+  const hue = Math.round((i * 137.508 + 12) % 360);
+  return "hsl(" + hue + ",95%," + lightness + "%)";
+}
+
+function initUI() {
+  const canvas = document.getElementById("board");
+  const ctx = canvas.getContext("2d");
+  const statusEl = document.getElementById("status");
+  const sizeInput = document.getElementById("size");
+  const sizeVal = document.getElementById("sizeVal");
+  const routeBtn = document.getElementById("routeBtn");
+  const newBtn = document.getElementById("newBtn");
+  const clearBtn = document.getElementById("clearBtn");
+
+  function setStatus(text, cls) {
+    statusEl.textContent = text;
+    statusEl.className = cls || "";
+  }
+  function setSizeLabel() {
+    sizeVal.innerHTML = sizeInput.value + "&times;" + sizeInput.value;
+  }
+
+  function resize() {
+    const cssW = canvas.clientWidth;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.max(1, Math.round(cssW * dpr));
+    canvas.height = Math.max(1, Math.round(cssW * dpr));
+    draw();
+  }
+  window.addEventListener("resize", resize);
+
+  function cellPx() {
+    return canvas.width / currentBoard.size;
+  }
+  function center(idxPathCell) {
+    return [ (idxPathCell % currentBoard.size + 0.5) * cellPx(),
+             (idxPathCell / currentBoard.size | 0 + 0.5) * cellPx() ];
+  }
+
+  function drawWire(cells, pairIdx, opts) {
+    opts = opts || {};
+    const cell = cellPx();
+    const color = paletteColor(pairIdx, 62);
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.shadowColor = color;
+    ctx.shadowBlur = opts.blur != null ? opts.blur : 14;
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = opts.alpha != null ? opts.alpha : 1;
+    ctx.lineWidth = cell * (opts.width || 0.36);
+    ctx.beginPath();
+    cells.forEach(function (c, i) {
+      const pt = center(c);
+      if (i === 0) ctx.moveTo(pt[0], pt[1]); else ctx.lineTo(pt[0], pt[1]);
+    });
+    ctx.stroke();
+    // Bright core.
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = paletteColor(pairIdx, 76);
+    ctx.lineWidth = cell * 0.2;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawPin(r, c, pairIdx, letter) {
+    const cell = cellPx();
+    const x = (c + 0.5) * cell, y = (r + 0.5) * cell;
+    const rad = cell * 0.36;
+    ctx.save();
+    ctx.shadowColor = paletteColor(pairIdx, 62);
+    ctx.shadowBlur = 18;
+    const g = ctx.createRadialGradient(x - rad * 0.3, y - rad * 0.3, rad * 0.15, x, y, rad);
+    g.addColorStop(0, paletteColor(pairIdx, 72));
+    g.addColorStop(1, paletteColor(pairIdx, 34));
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, rad, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = paletteColor(pairIdx, 82);
+    ctx.lineWidth = Math.max(2, cell * 0.05);
+    ctx.beginPath();
+    ctx.arc(x, y, rad, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "700 " + Math.round(cell * 0.46) + "px ui-sans-system, system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(letter, x, y + cell * 0.02);
+    ctx.restore();
+  }
+
+  function draw() {
+    if (!currentBoard) return;
+    const N = currentBoard.size;
+    const cell = cellPx();
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#10151f";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    // Grid lines.
+    ctx.strokeStyle = "rgba(140,170,220,0.10)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let i = 1; i < N; i++) {
+      ctx.moveTo(i * cell, 0); ctx.lineTo(i * cell, canvas.height);
+      ctx.moveTo(0, i * cell); ctx.lineTo(canvas.width, i * cell);
+    }
+    ctx.stroke();
+
+    let pulseFactor = 1;
+    if (pulseStart) {
+      const t = (performance.now() - pulseStart) / 700;
+      if (t >= 1) { pulseStart = 0; }
+      else pulseFactor = 1 + 0.3 * Math.sin(t * Math.PI);
+    }
+
+    // Wires: solver animation, then hand/completed wires, then drag.
+    if (animSnapshot) {
+      animSnapshot.completed.forEach(function (p, i) {
+        if (p) drawWire(p, i, { width: 0.36 * pulseFactor, blur: 14 + 14 * (pulseFactor - 1) });
+      });
+      if (animSnapshot.current) {
+        drawWire(animSnapshot.current.path, animSnapshot.current.pi, { alpha: 0.9 });
+      }
+    } else {
+      currentBoard.pairs.forEach(function (pair, i) {
+        const w = handPaths[pair.id];
+        if (w) {
+          drawWire(w.map(function (rc) { return rc[0] * N + rc[1]; }), i,
+                   { width: 0.36 * pulseFactor, blur: 14 + 14 * (pulseFactor - 1) });
+        }
+      });
+    }
+    if (drag) {
+      drawWire(drag.path.map(function (rc) { return rc[0] * N + rc[1]; }), drag.pairIdx, { alpha: 0.9 });
+    }
+    // Pins on top.
+    currentBoard.pairs.forEach(function (pair, i) {
+      drawPin(pair.from[0], pair.from[1], i, pair.id);
+      drawPin(pair.to[0], pair.to[1], i, pair.id);
+    });
+
+    if (pulseStart) requestAnimationFrame(draw);
+  }
+
+  function cellFromEvent(e) {
+    const rect = canvas.getBoundingClientRect();
+    const c = Math.floor((e.clientX - rect.left) / rect.width * currentBoard.size);
+    const r = Math.floor((e.clientY - rect.top) / rect.height * currentBoard.size);
+    if (r < 0 || c < 0 || r >= currentBoard.size || c >= currentBoard.size) return null;
+    return [r, c];
+  }
+  function pairAt(cell) {
+    for (let i = 0; i < currentBoard.pairs.length; i++) {
+      const p = currentBoard.pairs[i];
+      if ((p.from[0] === cell[0] && p.from[1] === cell[1]) ||
+          (p.to[0] === cell[0] && p.to[1] === cell[1])) return i;
+    }
+    return -1;
+  }
+  function isPin(cell) { return pairAt(cell) >= 0; }
+  function occupiedByOther(cell, exceptPairIdx) {
+    for (let i = 0; i < currentBoard.pairs.length; i++) {
+      if (i === exceptPairIdx) continue;
+      const w = handPaths[currentBoard.pairs[i].id];
+      if (!w) continue;
+      for (let j = 0; j < w.length; j++) {
+        if (w[j][0] === cell[0] && w[j][1] === cell[1]) return true;
+      }
+    }
+    return false;
+  }
+
+  canvas.addEventListener("pointerdown", function (e) {
+    if (searching || !currentBoard) return;
+    const cell = cellFromEvent(e);
+    if (!cell) return;
+    const pi = pairAt(cell);
+    if (pi < 0) return;
+    const pair = currentBoard.pairs[pi];
+    delete handPaths[pair.id]; // re-routing replaces the old wire
+    drag = { pairIdx: pi, path: [cell.slice()] };
+    canvas.setPointerCapture(e.pointerId);
+    draw();
+  });
+  canvas.addEventListener("pointermove", function (e) {
+    if (!drag) return;
+    const cell = cellFromEvent(e);
+    if (!cell) return;
+    const last = drag.path[drag.path.length - 1];
+    if (cell[0] === last[0] && cell[1] === last[1]) return;
+    if (Math.abs(cell[0] - last[0]) + Math.abs(cell[1] - last[1]) !== 1) return;
+    const pair = currentBoard.pairs[drag.pairIdx];
+    // The target is the partner of the start pin, fixed for the whole drag.
+    const start = drag.path[0];
+    const target = (pair.from[0] === start[0] && pair.from[1] === start[1]) ? pair.to : pair.from;
+    if (drag.path.length >= 2 &&
+        cell[0] === drag.path[drag.path.length - 2][0] && cell[1] === drag.path[drag.path.length - 2][1]) {
+      drag.path.pop(); // drag back along the wire: shorten it
+    } else if (cell[0] === target[0] && cell[1] === target[1]) {
+      drag.path.push(cell.slice());
+    } else if (!isPin(cell) && !occupiedByOther(cell, drag.pairIdx) &&
+               !drag.path.some(function (rc) { return rc[0] === cell[0] && rc[1] === cell[1]; })) {
+      drag.path.push(cell.slice());
+    }
+    // Otherwise the move is refused (another wire / pin / own path).
+    draw();
+  });
+  function endDrag() {
+    if (!drag) return;
+    const pair = currentBoard.pairs[drag.pairIdx];
+    const last = drag.path[drag.path.length - 1];
+    const start = drag.path[0];
+    const target = (pair.from[0] === start[0] && pair.from[1] === start[1]) ? pair.to : pair.from;
+    if (drag.path.length >= 2 && last[0] === target[0] && last[1] === target[1]) {
+      handPaths[pair.id] = drag.path.map(function (rc) { return rc.slice(); });
+      if (Object.keys(handPaths).length === currentBoard.pairs.length) {
+        let total = 0;
+        for (const id in handPaths) total += handPaths[id].length;
+        pulseStart = performance.now();
+        setStatus("ROUTED · total wire " + total, "solved");
+      }
+    }
+    // Letting go anywhere else removes the wire.
+    drag = null;
+    draw();
+  }
+  canvas.addEventListener("pointerup", endDrag);
+  canvas.addEventListener("pointercancel", endDrag);
+
+  function loadUI(board) {
+    currentBoard = board;
+    handPaths = {};
+    drag = null;
+    animSnapshot = null;
+    searching = false;
+    pulseStart = 0;
+    if (sizeInput.value !== String(board.size)) {
+      sizeInput.value = String(board.size);
+      setSizeLabel();
+    }
+    setStatus("READY");
+    resize();
+  }
+
+  routeBtn.addEventListener("click", function () {
+    if (searching || !currentBoard) return;
+    searching = true;
+    routeBtn.disabled = true;
+    handPaths = {};
+    animSnapshot = null;
+    const token = ++animToken;
+    const t0 = Date.now();
+    setStatus("SEARCHING…");
+    // Animated search: run the same phases as solveBoard, but yield
+    // snapshots so the board shows wires growing, hitting dead ends,
+    // backing up and trying again. Cap-0 first (most boards), then
+    // randomized restarts, then the exact uncapped pass.
+    const phases = [
+      { deadline: t0 + 1500, slack: 0 },
+      { deadline: t0 + 20000, slack: 8, random: true, nodeBudget: 60000 },
+      { deadline: t0 + 20000, slack: Infinity }
+    ];
+    let phaseIdx = 0;
+    let gen = searchGen(currentBoard, Object.assign(
+      { improve: false, yieldMs: 10 }, phases[0]));
+    function frame() {
+      if (token !== animToken) return;
+      const start = performance.now();
+      let r, count = 0;
+      do {
+        r = gen.next();
+        if (!r.done && r.value) animSnapshot = r.value;
+        count++;
+      } while (!r.done && performance.now() - start < 8 && count < 400);
+      draw();
+      if (r.done) {
+        const res = r.value;
+        if (res.solved) {
+          searching = false;
+          routeBtn.disabled = false;
+          animSnapshot = null;
+          handPaths = res.paths;
+          pulseStart = performance.now();
+          setStatus("ROUTED · " + Math.round(performance.now() - t0) + " ms · total wire " + res.total, "solved");
+          draw();
+          return;
+        }
+        phaseIdx++;
+        if (phaseIdx < phases.length) {
+          gen = searchGen(currentBoard, Object.assign(
+            { improve: false, yieldMs: 10 }, phases[phaseIdx]));
+          setTimeout(function () { requestAnimationFrame(frame); }, 0);
+          return;
+        }
+        searching = false;
+        routeBtn.disabled = false;
+        animSnapshot = null;
+        setStatus("NO ROUTE FOUND", "failed");
+        draw();
+        return;
+      }
+      // Pace redraws to at least 20 changes a second while searching.
+      const elapsed = performance.now() - t0;
+      setTimeout(function () { requestAnimationFrame(frame); }, elapsed < 1500 ? 30 : 0);
+    }
+    requestAnimationFrame(frame);
+  });
+
+  newBtn.addEventListener("click", function () {
+    animToken++;
+    searching = false;
+    routeBtn.disabled = false;
+    loadUI(randomBoard(parseInt(sizeInput.value, 10)));
+  });
+  clearBtn.addEventListener("click", function () {
+    handPaths = {};
+    drag = null;
+    pulseStart = 0;
+    setStatus("READY");
+    draw();
+  });
+  sizeInput.addEventListener("input", function () {
+    animToken++;
+    searching = false;
+    routeBtn.disabled = false;
+    setSizeLabel();
+    loadUI(randomBoard(parseInt(sizeInput.value, 10)));
+  });
+
+  setSizeLabel();
+  loadUI(randomBoard(8));
+  return { loadUI: loadUI };
+}
+
+const ui = (typeof document !== "undefined") ? initUI() : null;
+
+window.router = {
+  load: function (board) {
+    currentBoard = {
+      size: board.size,
+      pairs: board.pairs.map(function (p) {
+        return { id: p.id, from: p.from.slice(), to: p.to.slice() };
+      })
+    };
+    if (ui) ui.loadUI(currentBoard);
+    else { handPaths = {}; drag = null; animSnapshot = null; }
+  },
+  solve: function (board) {
+    const b = board || currentBoard;
+    if (!b) return Promise.resolve({ solved: false, ms: 0, paths: {} });
+    // Fast, synchronous search (no animation); returned as a Promise.
+    return Promise.resolve().then(function () { return solveBoard(b); });
+  },
+  random: function (size) {
+    return randomBoard(size);
+  }
+};
+</script>
+</body>
+</html>

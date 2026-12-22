@@ -1,0 +1,1409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wire Router</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: #060a12;
+    color: #c9d4e3;
+    overflow: hidden;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    user-select: none;
+    -webkit-user-select: none;
+    overscroll-behavior: none;
+  }
+  #app { height: 100%; display: flex; flex-direction: column; }
+  #bar {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    padding: 8px 12px; background: #0b1120; border-bottom: 1px solid #1c2740;
+  }
+  #bar .title { font-size: 12px; letter-spacing: 2px; color: #5b6b84; font-weight: 700; margin-right: 4px; }
+  button, select {
+    background: #141d33; color: #dbe6f5; border: 1px solid #2a3a5c; border-radius: 7px;
+    padding: 7px 14px; font: 600 13px system-ui, sans-serif; letter-spacing: .5px; cursor: pointer;
+  }
+  button:hover { background: #1c2846; }
+  button:active { background: #23315a; }
+  label { font-size: 12px; color: #8fa0b8; display: flex; align-items: center; gap: 6px; }
+  #status {
+    margin-left: auto; font-size: 13px; color: #9fe8c8;
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  #status.err { color: #ff7b72; }
+  #wrap { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 10px; }
+  canvas { display: block; touch-action: none; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="bar">
+    <span class="title">WIRE ROUTER</span>
+    <button id="bNew">NEW BOARD</button>
+    <button id="bSolve">ROUTE ALL</button>
+    <button id="bClear">CLEAR</button>
+    <label>SIZE <select id="sizeSel"></select></label>
+    <span id="status"></span>
+  </div>
+  <div id="wrap"><canvas id="cv"></canvas></div>
+</div>
+<script>
+"use strict";
+/*CORE-BEGIN*/
+/* ------------------------------------------------------------------ */
+/* Pure logic: board generation, solver. No DOM access in this block. */
+/* ------------------------------------------------------------------ */
+
+var LETTERS = "ABCDEFGHIJKLMN";
+
+var NOW = (typeof performance !== "undefined" && performance.now)
+  ? function () { return performance.now(); }
+  : function () { return Date.now(); };
+
+var BUDGET_MS   = 18000;  // solver time budget per board (spec allows 20 s)
+var SLICE_MS    = 32;     // default work slice between event-loop yields
+var BNB_IDLE    = 3500;   // ms without improvement before a branch & bound
+var BNB_WINDOW  = 3000;   // ms cap per branch & bound slice
+var LNS_WINDOW  = 1200;   // ms cap per strict large-neighbourhood attempt
+var KICK_WINDOW = 1000;   // ms cap per equal-cost kick attempt
+var ABORT_DEAD  = 40000;  // consecutive dead placements before aborting an
+                          // attempt and restarting with a different order
+
+/* Yield to the event loop so the page never freezes. In the browser this
+ * uses a MessageChannel (no timer clamping); every 16th yield is a real
+ * timer so rendering/input stay responsive. Outside the browser it is a
+ * plain setTimeout. */
+var _tickN = 0;
+function tick() {
+  _tickN++;
+  if (typeof document !== "undefined" && typeof MessageChannel !== "undefined" && (_tickN & 15) !== 0) {
+    return new Promise(function (resolve) {
+      var ch = new MessageChannel();
+      ch.port1.onmessage = function () { ch.port1.close(); ch.port2.close(); resolve(); };
+      ch.port2.postMessage(0);
+    });
+  }
+  return new Promise(function (resolve) { setTimeout(resolve, 0); });
+}
+
+/* ---------------------------- generator ---------------------------- */
+
+/* random(size): a board that certainly has a solution — wires are carved
+ * first as non-crossing paths, and their endpoints become the pins. */
+function makeBoard(size) {
+  var n = Math.max(5, Math.min(14, (size | 0) || 8));
+  var total = n * n;
+  var occ = new Uint8Array(total);
+  var pairs = [];
+  var target = Math.max(3, Math.min(14, Math.round(total / 13)));
+  var guard = 0;
+  while (pairs.length < target && guard++ < 400) {
+    var empt = [];
+    for (var i = 0; i < total; i++) if (!occ[i]) empt.push(i);
+    if (empt.length < 3) break;
+    var s = empt[(Math.random() * empt.length) | 0];
+    var maxL = Math.min(empt.length, 4 + ((Math.random() * (n + 4)) | 0));
+    var path = carvePath(n, occ, s, maxL);
+    if (!path || path.length < 3) continue;
+    for (var j = 0; j < path.length; j++) occ[path[j]] = 1;
+    var L = path.length;
+    pairs.push({
+      id: LETTERS[pairs.length],
+      from: [(path[0] / n) | 0, path[0] % n],
+      to: [((path[L - 1]) / n) | 0, path[L - 1] % n]
+    });
+  }
+  if (pairs.length === 0) {
+    pairs.push({ id: "A", from: [0, 0], to: [0, Math.min(n - 1, 4)] });
+  }
+  return { size: n, pairs: pairs };
+}
+
+/* Randomised walk that carves one non-self-crossing path of up to maxL
+ * cells through cells that are not yet occupied. Backtracks when stuck
+ * below the minimum length of 3. */
+function carvePath(n, occ, s, maxL) {
+  var total = n * n;
+  var flag = new Uint8Array(total);
+  var path = [s];
+  flag[s] = 1;
+  var cur = s;
+  var guard = 0;
+  while (path.length < maxL && guard++ < 4 * total) {
+    var r = (cur / n) | 0, c = cur % n;
+    var cand = [];
+    if (r > 0     && !occ[cur - n] && !flag[cur - n]) cand.push(cur - n);
+    if (r < n - 1 && !occ[cur + n] && !flag[cur + n]) cand.push(cur + n);
+    if (c > 0     && !occ[cur - 1] && !flag[cur - 1]) cand.push(cur - 1);
+    if (c < n - 1 && !occ[cur + 1] && !flag[cur + 1]) cand.push(cur + 1);
+    if (cand.length === 0) {
+      if (path.length >= 3) break;       // short but usable
+      if (path.length === 1) return null;
+      flag[cur] = 0;                      // backtrack and try another branch
+      path.pop();
+      cur = path[path.length - 1];
+      continue;
+    }
+    var nxt = cand[(Math.random() * cand.length) | 0];
+    flag[nxt] = 1;
+    path.push(nxt);
+    cur = nxt;
+  }
+  if (path.length < 3) return null;
+  return path;
+}
+
+/* ------------------------- solver internals ------------------------ */
+
+function clampCell(n, r, c) {
+  r = Math.max(0, Math.min(n - 1, r | 0));
+  c = Math.max(0, Math.min(n - 1, c | 0));
+  return r * n + c;
+}
+
+function buildSolverBoard(board) {
+  var n = Math.max(1, board.size | 0);
+  var total = n * n;
+  var pins = board.pairs.map(function (pp) {
+    return {
+      id: pp.id,
+      a: clampCell(n, pp.from[0], pp.from[1]),
+      b: clampCell(n, pp.to[0], pp.to[1])
+    };
+  });
+  var man = pins.map(function (p) {
+    return Math.abs(((p.a / n) | 0) - ((p.b / n) | 0)) + Math.abs((p.a % n) - (p.b % n));
+  });
+  var LB = 0;
+  for (var m = 0; m < man.length; m++) LB += man[m] + 1;
+  var pinAt = new Int16Array(total).fill(-1);
+  for (var i = 0; i < pins.length; i++) { pinAt[pins[i].a] = i; pinAt[pins[i].b] = i; }
+  var nbrs = [];
+  for (var c2 = 0; c2 < total; c2++) {
+    var rr = (c2 / n) | 0, cc = c2 % n;
+    var a = [];
+    if (rr > 0) a.push(c2 - n);
+    if (rr < n - 1) a.push(c2 + n);
+    if (cc > 0) a.push(c2 - 1);
+    if (cc < n - 1) a.push(c2 + 1);
+    nbrs.push(a);
+  }
+  /* per pair: manhattan distance to the second pin, and neighbour lists
+   * ordered by that distance (helps the path search head for the goal) */
+  var manT = [], ord = [];
+  for (var p = 0; p < pins.length; p++) {
+    var mt = new Int16Array(total);
+    var pr = (pins[p].b / n) | 0, pc = pins[p].b % n;
+    for (var c3 = 0; c3 < total; c3++) {
+      mt[c3] = Math.abs(((c3 / n) | 0) - pr) + Math.abs((c3 % n) - pc);
+    }
+    manT.push(mt);
+    var o = [];
+    for (var c4 = 0; c4 < total; c4++) {
+      o.push(nbrs[c4].slice().sort(function (x, y) { return mt[x] - mt[y]; }));
+    }
+    ord.push(o);
+  }
+  return { n: n, total: total, pins: pins, man: man, LB: LB, pinAt: pinAt, nbrs: nbrs, manT: manT, ord: ord, P: pins.length };
+}
+
+function makeScratch(sb) {
+  return {
+    dist: new Int32Array(sb.total), cnt: new Float64Array(sb.total), q: new Int32Array(sb.total),
+    vis: new Uint32Array(sb.total), stamp: 0,
+    pdist: new Int32Array(sb.total), pprev: new Int32Array(sb.total)
+  };
+}
+
+function placeCells(own, sb, p, path) {
+  for (var i = 0; i < path.length; i++) own[path[i]] = p;
+}
+function unplaceCells(own, sb, p, path) {
+  for (var i = 0; i < path.length; i++) {
+    var c = path[i];
+    if (sb.pinAt[c] !== p) own[c] = -1;   // own pins stay owned
+  }
+}
+function totalLen(paths) {
+  var s = 0;
+  for (var i = 0; i < paths.length; i++) if (paths[i]) s += paths[i].length;
+  return s;
+}
+
+/* BFS between a pair's pins through free cells.
+ * Returns { d: steps (-1 = unreachable), cnt: number of shortest paths }. */
+function pairReach(sb, sc, own, p) {
+  var a = sb.pins[p].a, b = sb.pins[p].b;
+  if (a === b) return { d: 0, cnt: 1 };
+  var dist = sc.dist, cnt = sc.cnt, q = sc.q;
+  dist.fill(-1);
+  var head = 0, tail = 0;
+  dist[a] = 0; cnt[a] = 1; q[tail++] = a;
+  var cntB = 0;
+  while (head < tail) {
+    var cur = q[head++];
+    var dcur = dist[cur], ccur = cnt[cur];
+    var nb = sb.nbrs[cur];
+    for (var i = 0; i < nb.length; i++) {
+      var x = nb[i];
+      if (x === b) {
+        if (dist[b] === -1) { dist[b] = dcur + 1; cntB = ccur; }
+        else if (dist[b] === dcur + 1) cntB = Math.min(cntB + ccur, 1e9);
+        continue;
+      }
+      if (own[x] !== -1) continue;
+      if (dist[x] === -1) { dist[x] = dcur + 1; cnt[x] = ccur; q[tail++] = x; }
+      else if (dist[x] === dcur + 1) cnt[x] = Math.min(cnt[x] + ccur, 1e9);
+    }
+  }
+  return { d: dist[b], cnt: cntB };
+}
+
+/* Single shortest path for pair p through free cells (BFS). */
+function shortestPath(sb, sc, own, p) {
+  var a = sb.pins[p].a, b = sb.pins[p].b;
+  if (a === b) return [a];
+  var pdist = sc.pdist, pprev = sc.pprev, q = sc.q;
+  pdist.fill(-1);
+  var head = 0, tail = 0;
+  pdist[a] = 0; pprev[a] = -1; q[tail++] = a;
+  var found = false;
+  while (head < tail && !found) {
+    var cur = q[head++];
+    var nb = sb.nbrs[cur];
+    for (var i = 0; i < nb.length; i++) {
+      var x = nb[i];
+      if (x === b) { found = true; pprev[b] = cur; break; }
+      if (own[x] === -1 && pdist[x] === -1) {
+        pdist[x] = pdist[cur] + 1; pprev[x] = cur; q[tail++] = x;
+      }
+    }
+  }
+  if (!found) return null;
+  var path = [];
+  var c = b;
+  while (c !== -1) { path.push(c); c = pprev[c]; }
+  path.reverse();
+  return path;
+}
+
+/* Iterative enumerator of ALL simple paths of exactly L cells between a
+ * pair's pins through free cells. step() is resumable: it processes nodes
+ * until a path is found ("path"), the slice end passes ("slice"), or the
+ * whole limit is exhausted ("done"). peek() exposes the partially built
+ * path for the live animation. */
+function makeEnum(sb, sc, own, p, L) {
+  var s = sb.pins[p].a, t = sb.pins[p].b;
+  if (L < 1) L = 1;
+  if (s === t) {
+    var sent = false;
+    return {
+      step: function () { if (sent) return "done"; sent = true; return [s]; },
+      peek: function () { return [s]; }
+    };
+  }
+  var ord = sb.ord[p], manT = sb.manT[p];
+  var vis = sc.vis;
+  var stamp = ++sc.stamp;
+  var stack = [];
+  var nodeCt = 0;
+  vis[s] = stamp;
+  stack.push({ c: s, sl: L - 1, ni: 0 });
+
+  function pathNow() {
+    var path = new Array(stack.length);
+    for (var i = 0; i < stack.length; i++) path[i] = stack[i].c;
+    return path;
+  }
+
+  return {
+    step: function (sliceEnd) {
+      for (;;) {
+        if ((++nodeCt & 255) === 0 && NOW() > sliceEnd) return "slice";
+        if (stack.length === 0) return "done";
+        var top = stack[stack.length - 1];
+        if (top.c === t) {                 // exact-length path completed
+          var path = pathNow();
+          stack.pop();
+          vis[top.c] = 0;
+          return path;
+        }
+        if (top.sl === 0) { stack.pop(); vis[top.c] = 0; continue; }
+        var nbrs = ord[top.c];
+        var pushed = false;
+        while (top.ni < nbrs.length) {
+          var x = nbrs[top.ni++];
+          if (x === t) {                   // the goal may only be entered
+            if (top.sl === 1) {            // on the very last step
+              stack.push({ c: t, sl: 0, ni: 0 });
+              pushed = true;
+              break;
+            }
+            continue;                      // and never passed through
+          }
+          if (own[x] !== -1 || vis[x] === stamp) continue;
+          var sl2 = top.sl - 1;
+          if (manT[x] > sl2) continue;     // cannot reach the goal in time
+          vis[x] = stamp;
+          stack.push({ c: x, sl: sl2, ni: 0 });
+          pushed = true;
+          break;
+        }
+        if (!pushed) { stack.pop(); vis[top.c] = 0; }   // free the cell for
+      }                                                  // sibling branches
+    },
+    peek: pathNow
+  };
+}
+
+/* Pair-placement search. Places the pairs of `pairList` one at a time;
+ * each pair's candidate paths are enumerated shortest-first (iterative
+ * deepening), the next pair is the most constrained one still free
+ * (fewest shortest paths, then longest), and a branch is pruned as soon
+ * as any remaining pair's pins become disconnected.
+ *
+ * costCap: when set, only assignments whose total is <= costCap are
+ * explored (branch and bound / bounded LNS).
+ * Returns { paths, exhausted, timeout, cancelled }; paths is null unless
+ * a full assignment was found (array indexed like pairList). */
+async function findSolution(sb, sc, own, pairList, costCap, deadline, sliceMs, hooks) {
+  hooks = hooks || {};
+  var live = hooks.live || null;
+  var jitter = hooks.jitter || 0;
+  var skipP = hooks.skipP || 0;
+  var shouldCancel = hooks.shouldCancel || null;
+  var onSlice = hooks.onSlice || null;
+  var statsHook = hooks.stats || null;
+  var K = pairList.length;
+  if (K === 0) return { paths: [], exhausted: true };
+
+  var lbAll = 0;
+  for (var q0 = 0; q0 < K; q0++) lbAll += sb.man[pairList[q0]] + 1;
+  var capL = sb.total;
+  var mask = 0, cost = 0, placedLB = 0;   // placedLB = sum of (man+1) over
+                                          // pairs already placed (from mask)
+  var stack = [];
+  var lastYield = NOW();
+
+  function remList() {
+    var r = [];
+    for (var i = 0; i < K; i++) if (!((mask >> i) & 1)) r.push(i);
+    return r;
+  }
+
+  /* Undo every placement still on the stack, restoring `own` to its entry
+   * state. Used when bailing out mid-search (timeout/cancel/abort). */
+  function unwind() {
+    while (stack.length) {
+      var fr = stack.pop();
+      if (fr.placed) {
+        unplaceCells(own, sb, fr.p, fr.placed);
+        placedLB -= sb.man[fr.p] + 1;
+        if (live && live.placed) live.placed[fr.p] = null;
+      }
+    }
+    cost = 0;
+    placedLB = 0;
+    mask = 0;
+  }
+
+  /* Choose the most constrained remaining pair and push its frame.
+   * Returns "pushed" | "solved" | "dead" (a remaining pair is cut off). */
+  function chooseAndPush() {
+    var rem = remList();
+    if (rem.length === 0) return "solved";
+    var okRem = [];
+    var pick = -1, bestCnt = Infinity, bestD = -1;
+    for (var i = 0; i < rem.length; i++) {
+      var idx = rem[i];
+      var rr = pairReach(sb, sc, own, pairList[idx]);
+      if (rr.d < 0) return "dead";
+      okRem.push(idx);
+      if (rr.cnt < bestCnt || (rr.cnt === bestCnt && rr.d > bestD)) {
+        bestCnt = rr.cnt; bestD = rr.d; pick = idx;
+      }
+    }
+    if (jitter > 0 && Math.random() < jitter) {
+      pick = okRem[(Math.random() * okRem.length) | 0];
+    }
+    var p = pairList[pick];
+    var fr = {
+      idx: pick, p: p, L: sb.man[p] + 1, en: null, placed: null, done: false,
+      skip: (skipP > 0 && Math.random() < skipP) ? 3 + ((Math.random() * 16) | 0) : 0
+    };
+    fr.en = makeEnum(sb, sc, own, p, fr.L);
+    stack.push(fr);
+    return "pushed";
+  }
+
+  var ch = chooseAndPush();
+  if (ch === "dead") return { paths: null, exhausted: true };
+  if (ch === "solved") return { paths: [], exhausted: true };
+
+  var consecDead = 0;
+  for (;;) {
+    if (NOW() - lastYield > sliceMs) {
+      await tick();
+      lastYield = NOW();
+      if (onSlice) onSlice();
+      if (NOW() > deadline) { unwind(); return { paths: null, exhausted: false, timeout: true }; }
+      if (shouldCancel && shouldCancel()) { unwind(); return { paths: null, exhausted: false, cancelled: true }; }
+    }
+    if (stack.length === 0) return { paths: null, exhausted: true };
+    var fr = stack[stack.length - 1];
+    if (fr.done) {
+      stack.pop();
+      if (fr.placed) {
+        unplaceCells(own, sb, fr.p, fr.placed);
+        cost -= fr.placed.length;
+        placedLB -= sb.man[fr.p] + 1;
+        mask &= ~(1 << fr.idx);
+        if (live && live.placed) live.placed[fr.p] = null;
+        if (statsHook) statsHook.undos++;
+      }
+      continue;
+    }
+    /* This frame is resuming after a child subtree finished. Its previous
+     * candidate path must leave `own` first: while it stays placed, the
+     * enumerator would treat its own earlier path's cells as blocked and
+     * silently lose every later branch that reuses them. */
+    if (fr.placed) {
+      unplaceCells(own, sb, fr.p, fr.placed);
+      cost -= fr.placed.length;
+      placedLB -= sb.man[fr.p] + 1;
+      mask &= ~(1 << fr.idx);
+      if (live && live.placed) live.placed[fr.p] = null;
+      fr.placed = null;
+      if (statsHook) statsHook.undos++;
+    }
+    var sliceEnd = Math.min(deadline, NOW() + sliceMs);
+    var r = fr.en.step(sliceEnd);
+    if (statsHook) statsHook.steps++;
+    if (r === "slice") {
+      if (live) { live.probe = fr.en.peek(); live.probePair = fr.p; }
+      await tick();
+      lastYield = NOW();
+      if (onSlice) onSlice();
+      if (NOW() > deadline) { unwind(); return { paths: null, exhausted: false, timeout: true }; }
+      if (shouldCancel && shouldCancel()) { unwind(); return { paths: null, exhausted: false, cancelled: true }; }
+      continue;
+    }
+    if (r === "done") {
+      if (fr.L < capL) {
+        fr.L += 2;
+        fr.en = makeEnum(sb, sc, own, fr.p, fr.L);
+        if (statsHook) statsHook.Lsteps++;
+        continue;
+      }
+      fr.done = true;
+      continue;
+    }
+    /* r is a candidate path for fr.p */
+    if (statsHook) statsHook.paths++;
+    var path = r;
+    if (fr.skip > 0) {                    // randomized diversity: drop some
+      fr.skip--;                          // candidates without placing them
+      if (statsHook) statsHook.skipped++;
+      continue;
+    }
+    /* Lower bound for completing this branch: the candidate path's length
+     * plus every not-yet-placed pair's Manhattan bound. If that already
+     * exceeds the cap, no longer path for this pair can ever fit. */
+    var lbRest = lbAll - placedLB - (sb.man[fr.p] + 1);
+    if (costCap != null && cost + path.length + lbRest > costCap) {
+      fr.done = true;                      // lengths only grow from here
+      if (live) live.probe = null;
+      continue;
+    }
+    placeCells(own, sb, fr.p, path);
+    cost += path.length;
+    placedLB += sb.man[fr.p] + 1;
+    mask |= 1 << fr.idx;
+    fr.placed = path;
+    if (statsHook) statsHook.placed++;
+    if (live && live.placed) { live.placed[fr.p] = path; live.probe = null; }
+    var st = chooseAndPush();
+    if (st === "solved") {
+      var out = new Array(K);
+      for (var f = 0; f < stack.length; f++) out[stack[f].idx] = stack[f].placed.slice();
+      return { paths: out, exhausted: false };
+    }
+    if (st === "dead") {
+      unplaceCells(own, sb, fr.p, fr.placed);
+      cost -= fr.placed.length;
+      placedLB -= sb.man[fr.p] + 1;
+      mask &= ~(1 << fr.idx);
+      fr.placed = null;
+      if (live && live.placed) live.placed[fr.p] = null;
+      if (statsHook) statsHook.dead++;
+      if (++consecDead > ABORT_DEAD) {
+        unwind();
+        return { paths: null, exhausted: false, aborted: true };
+      }
+      continue;                            // try the next path for fr.p
+    }
+    consecDead = 0;                        // a child frame was pushed: progress
+    /* child frame pushed */
+  }
+}
+
+/* Re-route every pair to its shortest path given the others, repeatedly,
+ * until nothing improves. Mutates own/paths in place. */
+async function descentAll(sb, sc, own, paths, deadline) {
+  var improved = true;
+  var order = [];
+  for (var i = 0; i < sb.P; i++) order.push(i);
+  while (improved && NOW() < deadline) {
+    improved = false;
+    for (var s = order.length - 1; s > 0; s--) {
+      var j = (Math.random() * (s + 1)) | 0;
+      var tmp = order[s]; order[s] = order[j]; order[j] = tmp;
+    }
+    for (var k = 0; k < order.length; k++) {
+      var p = order[k];
+      var old = paths[p];
+      if (!old) continue;
+      unplaceCells(own, sb, p, old);
+      var np = shortestPath(sb, sc, own, p);
+      if (np && np.length < old.length) {
+        paths[p] = np;
+        placeCells(own, sb, p, np);
+        improved = true;
+      } else {
+        placeCells(own, sb, p, old);
+      }
+      if (NOW() > deadline) return totalLen(paths);
+    }
+  }
+  return totalLen(paths);
+}
+
+function syncLive(live, paths, P) {
+  live.placed = new Array(P);
+  for (var i = 0; i < P; i++) live.placed[i] = paths[i] ? paths[i].slice() : null;
+  live.probe = null;
+  live.probePair = -1;
+}
+
+/* ------------------------- greedy strategy -------------------------- */
+
+/* Sum of the remaining pairs' shortest distances with the current wires in
+ * place; -1 if any remaining pair is cut off. Lower is better: a candidate
+ * path that disturbs the others least is the most promising. */
+function greedyScore(sb, sc, own, order, fromOi) {
+  var sum = 0;
+  for (var i = fromOi; i < order.length; i++) {
+    var rr = pairReach(sb, sc, own, order[i]);
+    if (rr.d < 0) return -1;
+    sum += rr.d;
+  }
+  return sum;
+}
+
+/* Greedy placement: walk the pairs in `order`, giving each one the
+ * shortest path that least disturbs the pairs still to come (trying a few
+ * slightly longer lengths when the shortest ones all block somebody).
+ * Returns the paths array (own ends up holding the solution) or null. */
+async function greedyAttempt(sb, sc, own, order, deadline) {
+  var paths = new Array(sb.P).fill(null);
+  for (var oi = 0; oi < order.length; oi++) {
+    if (NOW() > deadline) return null;
+    var p = order[oi];
+    var best = null, bestScore = -1;
+    for (var L = sb.man[p] + 1; L <= sb.man[p] + 9 && L <= sb.total; L += 2) {
+      var en = makeEnum(sb, sc, own, p, L);
+      var tried = 0;
+      while (tried < 48) {
+        var r = en.step(Math.min(deadline, NOW() + 30));
+        if (Array.isArray(r)) {
+          tried++;
+          placeCells(own, sb, p, r);
+          var s = greedyScore(sb, sc, own, order, oi + 1);
+          unplaceCells(own, sb, p, r);
+          if (s >= 0 && (bestScore < 0 || s < bestScore)) {
+            bestScore = s;
+            best = r;
+          }
+        } else if (r === "done") {
+          break;
+        } else if (NOW() > deadline) {
+          return null;
+        }
+      }
+      if (best) break;
+    }
+    if (!best) return null;               // this order is a dead end
+    paths[p] = best;
+    placeCells(own, sb, p, best);
+    await tick();
+  }
+  return paths;
+}
+
+/* Pair order for a greedy attempt: either most-constrained-first (fewest
+ * shortest paths, then longest) or a random shuffle. */
+function makeGreedyOrder(sb, sc, own, shuffled) {
+  if (shuffled) {
+    var sh = [];
+    for (var i = 0; i < sb.P; i++) sh.push(i);
+    for (var s = sh.length - 1; s > 0; s--) {
+      var j = (Math.random() * (s + 1)) | 0;
+      var tmp = sh[s]; sh[s] = sh[j]; sh[j] = tmp;
+    }
+    return sh;
+  }
+  var remaining = [];
+  for (var k2 = 0; k2 < sb.P; k2++) remaining.push(k2);
+  var order = [];
+  while (remaining.length) {
+    var pick = -1, bestCnt = Infinity, bestD = -1;
+    for (var k = 0; k < remaining.length; k++) {
+      var idx = remaining[k];
+      var rr = pairReach(sb, sc, own, idx);
+      if (rr.d < 0) continue;
+      if (rr.cnt < bestCnt || (rr.cnt === bestCnt && rr.d > bestD)) {
+        bestCnt = rr.cnt; bestD = rr.d; pick = idx;
+      }
+    }
+    if (pick < 0) pick = remaining[0];
+    order.push(pick);
+    remaining.splice(remaining.indexOf(pick), 1);
+  }
+  return order;
+}
+
+function pickK(P) {
+  var r = Math.random();
+  var k = r < 0.45 ? 2 : r < 0.8 ? 3 : 4;
+  return Math.max(2, Math.min(k, P));
+}
+function randomSubset(P, k) {
+  var idx = [];
+  for (var i = 0; i < P; i++) idx.push(i);
+  for (var s = idx.length - 1; s > 0; s--) {
+    var j = (Math.random() * (s + 1)) | 0;
+    var tmp = idx[s]; idx[s] = idx[j]; idx[j] = tmp;
+  }
+  return idx.slice(0, k);
+}
+/* Restore own/paths to a known-good assignment (e.g. the best found so
+ * far). `from` is the source assignment; paths is rebuilt from it. */
+function rebuildState(sb, own, paths, from) {
+  var src = from || paths;
+  own.fill(-1);
+  for (var i = 0; i < sb.P; i++) { own[sb.pins[i].a] = i; own[sb.pins[i].b] = i; }
+  for (var q = 0; q < sb.P; q++) { paths[q] = src[q].slice(); placeCells(own, sb, q, paths[q]); }
+}
+
+/* ------------------------------ solver ------------------------------ */
+
+/* solveCore(board, opts) -> Promise<{solved, ms, firstMs, total, paths, cellPaths, proven}>
+ * board: {size, pairs:[{id, from:[r,c], to:[r,c]}]}
+ * opts:  {budgetMs, sliceMs, live, onEvent, onSlice, shouldCancel} */
+async function solveCore(board, opts) {
+  opts = opts || {};
+  var t0 = NOW();
+  var budget = opts.budgetMs != null ? opts.budgetMs : BUDGET_MS;
+  var deadline = t0 + budget;
+  var sliceMs = opts.sliceMs || SLICE_MS;
+  var onEvent = opts.onEvent || null;
+  var live = opts.live || null;
+  var shouldCancel = opts.shouldCancel || null;
+
+  function fail() {
+    return { solved: false, ms: NOW() - t0, firstMs: null, total: 0, paths: {}, cellPaths: [], proven: false };
+  }
+
+  try {
+    var sb = buildSolverBoard(board);
+    if (sb.P === 0) {
+      return { solved: true, ms: NOW() - t0, firstMs: 0, total: 0, paths: {}, cellPaths: [], proven: true };
+    }
+    var sc = makeScratch(sb);
+    var own = new Int16Array(sb.total).fill(-1);
+    for (var i = 0; i < sb.P; i++) { own[sb.pins[i].a] = i; own[sb.pins[i].b] = i; }
+    var allIdx = [];
+    for (var a2 = 0; a2 < sb.P; a2++) allIdx.push(a2);
+
+    if (live) { live.placed = new Array(sb.P).fill(null); live.probe = null; live.probePair = -1; }
+
+    /* Phase 1 — find any solution. A deterministic pass first (complete:
+     * if it exhausts, the board is provably unsolvable), then fast greedy
+     * attempts with different pair orders, then randomized DFS restarts
+     * with growing pair-order jitter and occasional path skips. */
+    var GREEDY_TRIES = 12;
+    var r1 = null;
+    var attempt = 0;
+    while (NOW() < deadline) {
+      if (shouldCancel && shouldCancel()) return Object.assign(fail(), { cancelled: true });
+      if (attempt > 0) {                   // fresh state for the restart
+        own.fill(-1);
+        for (var ri = 0; ri < sb.P; ri++) { own[sb.pins[ri].a] = ri; own[sb.pins[ri].b] = ri; }
+      }
+      if (attempt === 0) {
+        var attemptEnd = Math.min(deadline, t0 + Math.max(1200, budget * 0.12));
+        r1 = await findSolution(sb, sc, own, allIdx, null, attemptEnd, sliceMs,
+          { live: live, shouldCancel: shouldCancel, onSlice: opts.onSlice });
+      } else if (attempt <= GREEDY_TRIES) {
+        var order = makeGreedyOrder(sb, sc, own, attempt % 2 === 1);
+        var gres = await greedyAttempt(sb, sc, own, order,
+          Math.min(deadline, NOW() + 400));
+        if (gres) { r1 = { paths: gres }; break; }
+        attempt++;
+        continue;
+      } else {
+        var dAttempt = attempt - GREEDY_TRIES;
+        var attemptEnd2 = Math.min(deadline, NOW() + Math.min(8000, 600 * Math.pow(1.5, dAttempt - 1)));
+        var jit = Math.min(0.85, 0.25 + 0.15 * dAttempt);
+        var skipP = Math.min(0.45, 0.1 * dAttempt);
+        r1 = await findSolution(sb, sc, own, allIdx, null, attemptEnd2, sliceMs,
+          { live: live, jitter: jit, skipP: skipP, shouldCancel: shouldCancel, onSlice: opts.onSlice });
+      }
+      if (r1.paths) break;                 // solution found
+      if (r1.exhausted && attempt === 0) break;  // provably unsolvable
+      if (r1.cancelled) return Object.assign(fail(), { cancelled: true });
+      attempt++;
+    }
+    if (shouldCancel && shouldCancel()) return Object.assign(fail(), { cancelled: true });
+    if (!r1 || !r1.paths) return fail();
+    var paths = r1.paths;                  // own already holds this solution
+    var total = totalLen(paths);
+    var firstMs = NOW() - t0;
+    if (onEvent) onEvent({ type: "first", ms: firstMs, total: total });
+    if (live) syncLive(live, paths, sb.P);
+
+    var best = { total: total, paths: paths.map(function (x) { return x.slice(); }) };
+    var proven = total === sb.LB;          // Manhattan lower bound reached
+
+    /* Phase 2 — keep improving until the deadline. */
+    if (!proven) {
+      var wOwn = own, wPaths = paths.map(function (x) { return x.slice(); });
+      var lastImprove = NOW();
+      while (NOW() < deadline && best.total > sb.LB) {
+        if (shouldCancel && shouldCancel()) break;
+
+        /* strict LNS: re-route a subset strictly shorter. Usually random;
+         * sometimes the k longest wires, which have the most slack. */
+        var k = pickK(sb.P);
+        var subset;
+        if (Math.random() < 0.3) {
+          var cand = [];
+          for (var ci = 0; ci < sb.P; ci++) cand.push(ci);
+          cand.sort(function (x, y) { return wPaths[y].length - wPaths[x].length; });
+          subset = cand.slice(0, k);
+        } else {
+          subset = randomSubset(sb.P, k);
+        }
+        var freed = 0;
+        for (var s1 = 0; s1 < subset.length; s1++) freed += wPaths[subset[s1]].length;
+        for (var s2 = 0; s2 < subset.length; s2++) unplaceCells(wOwn, sb, subset[s2], wPaths[subset[s2]]);
+        var res = await findSolution(sb, sc, wOwn, subset, freed - 1,
+          Math.min(deadline, NOW() + LNS_WINDOW), sliceMs,
+          { live: live, shouldCancel: shouldCancel, onSlice: opts.onSlice });
+        if (shouldCancel && shouldCancel()) break;
+
+        if (res.paths) {
+          for (var i1 = 0; i1 < subset.length; i1++) {
+            var pa = subset[i1];
+            wPaths[pa] = res.paths[i1];
+            placeCells(wOwn, sb, pa, wPaths[pa]);
+          }
+          await descentAll(sb, sc, wOwn, wPaths, deadline);
+          var tot = totalLen(wPaths);
+          if (tot < best.total) {
+            best = { total: tot, paths: wPaths.map(function (x) { return x.slice(); }) };
+            lastImprove = NOW();
+            if (onEvent) onEvent({ type: "improve", ms: NOW() - t0, total: tot });
+          } else {
+            rebuildState(sb, wOwn, wPaths, best.paths);
+          }
+        } else {
+          for (var s3 = 0; s3 < subset.length; s3++) placeCells(wOwn, sb, subset[s3], wPaths[subset[s3]]);
+
+          /* kick: re-route a subset allowing equal cost, with jittered
+           * pair order, to wander across the plateau */
+          var k2 = pickK(sb.P);
+          var subset2 = randomSubset(sb.P, k2);
+          var freed2 = 0;
+          for (var s4 = 0; s4 < subset2.length; s4++) freed2 += wPaths[subset2[s4]].length;
+          for (var s5 = 0; s5 < subset2.length; s5++) unplaceCells(wOwn, sb, subset2[s5], wPaths[subset2[s5]]);
+          var res2 = await findSolution(sb, sc, wOwn, subset2, freed2,
+            Math.min(deadline, NOW() + KICK_WINDOW), sliceMs,
+            { live: live, jitter: 0.5, shouldCancel: shouldCancel, onSlice: opts.onSlice });
+          if (shouldCancel && shouldCancel()) break;
+          if (res2.paths) {
+            for (var i2 = 0; i2 < subset2.length; i2++) {
+              var pb = subset2[i2];
+              wPaths[pb] = res2.paths[i2];
+              placeCells(wOwn, sb, pb, wPaths[pb]);
+            }
+            await descentAll(sb, sc, wOwn, wPaths, deadline);
+            var tot2 = totalLen(wPaths);
+            if (tot2 < best.total) {
+              best = { total: tot2, paths: wPaths.map(function (x) { return x.slice(); }) };
+              lastImprove = NOW();
+              if (onEvent) onEvent({ type: "improve", ms: NOW() - t0, total: tot2 });
+            } else if (tot2 > best.total) {
+              rebuildState(sb, wOwn, wPaths, best.paths);
+            }
+            /* equal total: keep the new configuration as the working point */
+          } else {
+            for (var s6 = 0; s6 < subset2.length; s6++) placeCells(wOwn, sb, subset2[s6], wPaths[subset2[s6]]);
+          }
+        }
+
+        /* global branch & bound slice whenever the search has been idle
+         * for a while: either it finds a better solution or it proves the
+         * current one optimal */
+        if (NOW() - lastImprove > BNB_IDLE && best.total > sb.LB && NOW() < deadline) {
+          var bOwn = new Int16Array(sb.total).fill(-1);
+          for (var b1 = 0; b1 < sb.P; b1++) { bOwn[sb.pins[b1].a] = b1; bOwn[sb.pins[b1].b] = b1; }
+          var res3 = await findSolution(sb, sc, bOwn, allIdx, best.total - 1,
+            Math.min(deadline, NOW() + BNB_WINDOW), sliceMs,
+            { live: live, shouldCancel: shouldCancel, onSlice: opts.onSlice });
+          if (shouldCancel && shouldCancel()) break;
+          if (res3.paths) {
+            var tot3 = totalLen(res3.paths);
+            if (tot3 < best.total) {        // defensive: cap should guarantee
+              best = { total: tot3, paths: res3.paths.map(function (x) { return x.slice(); }) };
+              rebuildState(sb, wOwn, wPaths, best.paths);
+              if (onEvent) onEvent({ type: "improve", ms: NOW() - t0, total: tot3 });
+            }
+            lastImprove = NOW();
+          } else if (res3.exhausted) {
+            proven = true;                  // nothing better exists
+            break;
+          } else {
+            lastImprove = NOW();            // slice timed out
+          }
+        }
+
+        if (live) syncLive(live, wPaths, sb.P);
+      }
+      /* final polish: descend the best solution once more */
+      if (NOW() < deadline) {
+        rebuildState(sb, wOwn, wPaths, best.paths);
+        await descentAll(sb, sc, wOwn, wPaths, Math.min(deadline, NOW() + 600));
+        var totF = totalLen(wPaths);
+        if (totF < best.total) {
+          best = { total: totF, paths: wPaths.map(function (x) { return x.slice(); }) };
+          if (onEvent) onEvent({ type: "improve", ms: NOW() - t0, total: totF });
+        }
+      }
+      paths = best.paths;
+      total = best.total;
+    }
+
+    /* Build the result. */
+    var cellPaths = paths.map(function (x) { return x.slice(); });
+    var letterPaths = {};
+    for (var lp = 0; lp < sb.P; lp++) {
+      var cp = cellPaths[lp];
+      if (cp.length && cp[0] !== sb.pins[lp].a) cp = cp.slice().reverse();
+      letterPaths[sb.pins[lp].id] = cp.map(function (c) {
+        return [(c / sb.n) | 0, c % sb.n];
+      });
+    }
+    return {
+      solved: true, ms: NOW() - t0, firstMs: firstMs, total: total,
+      paths: letterPaths, cellPaths: cellPaths, proven: proven
+    };
+  } catch (err) {
+    if (typeof console !== "undefined") console.error("solveCore error", err);
+    return fail();
+  }
+}
+
+/* Validator mirroring rules 2–5 (used by the test harness). */
+function validateSolution(board, letterPaths) {
+  var errs = [];
+  var n = board.size;
+  var seen = new Map();
+  var pinOf = new Map();
+  board.pairs.forEach(function (pr) {
+    pinOf.set(pr.from[0] * n + pr.from[1], pr.id);
+    pinOf.set(pr.to[0] * n + pr.to[1], pr.id);
+  });
+  board.pairs.forEach(function (pr) {
+    var path = letterPaths[pr.id];
+    if (!path || !path.length) { errs.push("missing " + pr.id); return; }
+    var f = pr.from[0] * n + pr.from[1], t = pr.to[0] * n + pr.to[1];
+    var c0 = path[0][0] * n + path[0][1];
+    var c1 = path[path.length - 1][0] * n + path[path.length - 1][1];
+    if (!((c0 === f && c1 === t) || (c0 === t && c1 === f))) errs.push(pr.id + ": endpoints wrong");
+    var cellSet = new Set();
+    for (var i = 0; i < path.length; i++) {
+      var r = path[i][0], c = path[i][1];
+      if (r < 0 || r >= n || c < 0 || c >= n) { errs.push(pr.id + ": out of range"); break; }
+      var cell = r * n + c;
+      if (cellSet.has(cell)) { errs.push(pr.id + ": revisits a cell"); break; }
+      cellSet.add(cell);
+      if (i > 0) {
+        var dr = r - path[i - 1][0], dc = c - path[i - 1][1];
+        if (Math.abs(dr) + Math.abs(dc) !== 1) { errs.push(pr.id + ": not adjacent steps"); break; }
+      }
+      var owner = pinOf.get(cell);
+      if (owner !== undefined) {
+        var isEnd = (i === 0 || i === path.length - 1);
+        if (!isEnd || owner !== pr.id) { errs.push(pr.id + ": passes through a pin"); break; }
+      }
+      var prev = seen.get(cell);
+      if (prev !== undefined) { errs.push("cell shared by " + pr.id + " and " + prev); break; }
+      seen.set(cell, pr.id);
+    }
+  });
+  return errs;
+}
+/*CORE-END*/
+
+/* ================================ UI ================================ */
+
+var PALETTE = [
+  "#ff4d4d", // A red
+  "#ff9f1c", // B orange
+  "#ffe135", // C yellow
+  "#a3e635", // D lime
+  "#22c55e", // E green
+  "#00e0c2", // F turquoise
+  "#00b4ff", // G cyan
+  "#4169ff", // H royal blue
+  "#8b5cf6", // I violet
+  "#d946ef", // J fuchsia
+  "#ec4899", // K pink
+  "#ffffff", // L white
+  "#fb7185", // M rose
+  "#a5b4fc"  // N periwinkle
+];
+function colorOf(i) { return PALETTE[i % PALETTE.length]; }
+
+var cv = document.getElementById("cv");
+var ctx = cv.getContext("2d");
+var wrap = document.getElementById("wrap");
+var statusEl = document.getElementById("status");
+var sizeSel = document.getElementById("sizeSel");
+
+var board = null;        // current board {size, pairs:[{id,from,to}]}
+var wires = [];          // per pair: array of cell indices, or null
+var cellPair = new Int16Array(0);
+var runToken = 0;        // bump to cancel a running solve
+var running = false;
+var drag = null;         // {p, done}
+var manualT0 = null;
+var pulseT0 = -1, pulseRAF = 0;
+var live = { placed: null, probe: null, probePair: -1 };
+var geom = { cs: 1, n: 0, cx: 0, cy: 0 };
+
+for (var si = 5; si <= 14; si++) {
+  var opt = document.createElement("option");
+  opt.value = String(si);
+  opt.textContent = si + " \u00d7 " + si;
+  if (si === 8) opt.selected = true;
+  sizeSel.appendChild(opt);
+}
+
+function setStatus(txt, err) {
+  statusEl.textContent = txt || "";
+  statusEl.className = err ? "err" : "";
+}
+function cancelRun() { runToken++; running = false; }
+
+function normalizeBoard(b) {
+  var size = Math.max(2, Math.min(40, b.size | 0));
+  var pairs = (b.pairs || []).map(function (p, i) {
+    return {
+      id: p.id != null ? String(p.id) : LETTERS[i],
+      from: [p.from[0] | 0, p.from[1] | 0],
+      to: [p.to[0] | 0, p.to[1] | 0]
+    };
+  });
+  return { size: size, pairs: pairs };
+}
+
+function loadBoard(b) {
+  board = b;
+  cellPair = new Int16Array(b.size * b.size).fill(-1);
+  b.pairs.forEach(function (pr, i) {
+    cellPair[pr.from[0] * b.size + pr.from[1]] = i;
+    cellPair[pr.to[0] * b.size + pr.to[1]] = i;
+  });
+  wires = b.pairs.map(function () { return null; });
+  live.placed = null; live.probe = null;
+  drag = null; manualT0 = null; pulseT0 = -1;
+  setStatus(b.size + " \u00d7 " + b.size + "  \u00b7  " + b.pairs.length + " pairs");
+  fitCanvas();
+  render();
+}
+
+function fitCanvas() {
+  var aw = wrap.clientWidth - 20, ah = wrap.clientHeight - 20;
+  var side = Math.max(60, Math.min(aw, ah));
+  var dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(side * dpr);
+  cv.height = Math.round(side * dpr);
+  cv.style.width = side + "px";
+  cv.style.height = side + "px";
+  render();
+}
+
+/* ---------------------------- rendering ---------------------------- */
+
+function cellCenter(cell) {
+  var r = (cell / geom.n) | 0, c = cell % geom.n;
+  return [geom.cx + (c + 1) * geom.cs, geom.cy + (r + 1) * geom.cs];
+}
+
+function pulseActive() {
+  if (pulseT0 < 0) return 0;
+  var t = (NOW() - pulseT0) / 900;
+  return t >= 1 ? 0 : Math.sin(Math.PI * t);
+}
+
+function drawWire(cells, color, wMul, alpha, pulse) {
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.beginPath();
+  for (var i = 0; i < cells.length; i++) {
+    var pt = cellCenter(cells[i]);
+    if (i === 0) ctx.moveTo(pt[0], pt[1]); else ctx.lineTo(pt[0], pt[1]);
+  }
+  ctx.globalAlpha = 0.22 * alpha;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = geom.cs * 0.46 * wMul;
+  ctx.stroke();
+  ctx.globalAlpha = alpha;
+  ctx.lineWidth = geom.cs * 0.30 * wMul;
+  ctx.stroke();
+  if (pulse > 0) {
+    ctx.globalAlpha = pulse * 0.75;
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = geom.cs * 0.34 * wMul;
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawPin(i, pulse) {
+  var pr = board.pairs[i];
+  var color = colorOf(i);
+  var ends = [pr.from, pr.to];
+  for (var e = 0; e < 2; e++) {
+    var x = geom.cx + (ends[e][1] + 1) * geom.cs;
+    var y = geom.cy + (ends[e][0] + 1) * geom.cs;
+    var rad = geom.cs * 0.34 * (1 + pulse * 0.15);
+    ctx.shadowColor = color;
+    ctx.shadowBlur = geom.cs * (0.45 + pulse * 0.5);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, rad, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = "rgba(8, 12, 18, 0.92)";
+    ctx.font = "700 " + Math.max(8, Math.round(geom.cs * 0.40)) + "px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(String(pr.id), x, y + geom.cs * 0.02);
+  }
+}
+
+function render() {
+  var W = cv.width, H = cv.height;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  if (!board || !board.size) return;
+  var n = board.size;
+  var S = Math.min(W, H);
+  var cs = S / (n + 1);
+  var cx = (W - S) / 2, cy = (H - S) / 2;
+  geom = { cs: cs, n: n, cx: cx, cy: cy };
+
+  /* board panel + faint grid */
+  ctx.fillStyle = "#0a1410";
+  ctx.fillRect(cx + cs * 0.5, cy + cs * 0.5, S - cs, S - cs);
+  ctx.strokeStyle = "rgba(110, 231, 183, 0.10)";
+  ctx.lineWidth = Math.max(1, S / 900);
+  ctx.beginPath();
+  for (var i = 0; i <= n; i++) {
+    var v = (i + 0.5) * cs;
+    ctx.moveTo(cx + v, cy + cs * 0.5);
+    ctx.lineTo(cx + v, cy + S - cs * 0.5);
+    ctx.moveTo(cx + cs * 0.5, cy + v);
+    ctx.lineTo(cx + S - cs * 0.5, cy + v);
+  }
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(110, 231, 183, 0.22)";
+  ctx.strokeRect(cx + cs * 0.5, cy + cs * 0.5, S - cs, S - cs);
+
+  /* wires */
+  var usingLive = running && live.placed;
+  var wp = usingLive ? live.placed : wires;
+  var pulse = pulseActive();
+  for (var w = 0; w < board.pairs.length; w++) {
+    var wire = wp && wp[w];
+    if (wire && wire.length > 1) drawWire(wire, colorOf(w), 1, 1, pulse);
+  }
+  if (usingLive && live.probe && live.probe.length > 1) {
+    ctx.setLineDash([cs * 0.28, cs * 0.22]);
+    drawWire(live.probe, colorOf(Math.max(0, live.probePair)), 0.62, 0.85, 0);
+    ctx.setLineDash([]);
+  }
+
+  /* pins on top */
+  for (var p = 0; p < board.pairs.length; p++) drawPin(p, pulse);
+}
+
+function startPulse() {
+  pulseT0 = NOW();
+  if (!pulseRAF) {
+    var loop = function () {
+      if (pulseT0 < 0 || NOW() - pulseT0 > 900) {
+        pulseT0 = -1;
+        pulseRAF = 0;
+        render();
+        return;
+      }
+      render();
+      pulseRAF = requestAnimationFrame(loop);
+    };
+    pulseRAF = requestAnimationFrame(loop);
+  }
+}
+
+/* --------------------------- interaction --------------------------- */
+
+function hitCell(e) {
+  var rect = cv.getBoundingClientRect();
+  if (!rect.width || !geom.n) return -1;
+  var x = (e.clientX - rect.left) * (cv.width / rect.width);
+  var y = (e.clientY - rect.top) * (cv.height / rect.height);
+  var c = Math.floor(x / geom.cs - 0.5);
+  var r = Math.floor(y / geom.cs - 0.5);
+  if (r < 0 || r >= geom.n || c < 0 || c >= geom.n) return -1;
+  return r * geom.n + c;
+}
+
+function stepTo(nr, nc) {
+  var n = board.size;
+  if (nr < 0 || nr >= n || nc < 0 || nc >= n) return false;
+  var cell = nr * n + nc;
+  var w = wires[drag.p];
+  var tip = w[w.length - 1];
+  if (cell === tip) return false;
+  var at = w.indexOf(cell);
+  if (at >= 0) { w.length = at + 1; return true; }   // drag back: shorten
+  var pp = cellPair[cell];
+  if (pp >= 0) {
+    if (pp === drag.p) {                              // own partner pin
+      w.push(cell);
+      drag.done = true;
+      return true;
+    }
+    return false;                                     // another pair's pin
+  }
+  for (var q = 0; q < wires.length; q++) {            // another wire
+    if (q === drag.p || !wires[q]) continue;
+    if (wires[q].indexOf(cell) >= 0) return false;
+  }
+  w.push(cell);
+  return true;
+}
+
+function dragToward(target) {
+  var n = board.size;
+  for (var iter = 0; iter < 2 * n * n && drag && !drag.done; iter++) {
+    var w = wires[drag.p];
+    var tip = w[w.length - 1];
+    if (tip === target) break;
+    var tr = (target / n) | 0, tc = target % n;
+    var cr = (tip / n) | 0, cc = tip % n;
+    var dr = tr - cr, dc = tc - cc;
+    var stepped = false;
+    if (Math.abs(dr) >= Math.abs(dc) && dr !== 0) {
+      stepped = stepTo(cr + Math.sign(dr), cc);
+      if (!stepped && dc !== 0) stepped = stepTo(cr, cc + Math.sign(dc));
+    } else if (dc !== 0) {
+      stepped = stepTo(cr, cc + Math.sign(dc));
+      if (!stepped && dr !== 0) stepped = stepTo(cr + Math.sign(dr), cc);
+    }
+    if (!stepped) break;
+  }
+  render();
+}
+
+function checkManualSolved() {
+  if (!board || !wires.length) return;
+  var all = true;
+  for (var i = 0; i < wires.length; i++) {
+    if (!wires[i] || wires[i].length < 1) { all = false; break; }
+  }
+  if (!all) return;
+  var total = 0;
+  for (var j = 0; j < wires.length; j++) total += wires[j].length;
+  startPulse();
+  var t = manualT0 != null ? ((NOW() - manualT0) / 1000).toFixed(2) + " s \u2014 " : "";
+  setStatus("ROUTED \u2014 " + t + total + " cells");
+}
+
+cv.addEventListener("pointerdown", function (e) {
+  if (running) {                       // manual routing takes over
+    cancelRun();
+    if (live.placed) {
+      wires = live.placed.map(function (a) { return a ? a.slice() : null; });
+      live.placed = null; live.probe = null;
+    }
+    setStatus("");
+  }
+  var cell = hitCell(e);
+  if (cell < 0) return;
+  var p = cellPair[cell];
+  if (p < 0) return;
+  if (manualT0 == null) manualT0 = NOW();
+  drag = { p: p, done: false };
+  wires[p] = [cell];
+  try { cv.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+  render();
+});
+
+cv.addEventListener("pointermove", function (e) {
+  if (!drag || drag.done) return;
+  var cell = hitCell(e);
+  if (cell < 0) return;
+  dragToward(cell);
+});
+
+function endDrag() {
+  if (!drag) return;
+  if (!drag.done) wires[drag.p] = null;   // let go elsewhere: remove wire
+  drag = null;
+  render();
+  checkManualSolved();
+}
+cv.addEventListener("pointerup", endDrag);
+cv.addEventListener("pointercancel", endDrag);
+
+/* ---------------------------- controls ----------------------------- */
+
+document.getElementById("bNew").addEventListener("click", function () {
+  cancelRun();
+  loadBoard(makeBoard(+sizeSel.value));
+});
+
+document.getElementById("bSolve").addEventListener("click", function () {
+  uiSolve();
+});
+
+document.getElementById("bClear").addEventListener("click", function () {
+  cancelRun();
+  pulseT0 = -1;
+  wires = board ? board.pairs.map(function () { return null; }) : [];
+  live.placed = null; live.probe = null;
+  manualT0 = null;
+  setStatus("");
+  render();
+});
+
+sizeSel.addEventListener("change", function () {
+  cancelRun();
+  loadBoard(makeBoard(+sizeSel.value));
+});
+
+window.addEventListener("resize", function () { fitCanvas(); });
+
+var firstSolveMs = null;
+
+async function uiSolve() {
+  if (!board) return;
+  var tk = ++runToken;
+  running = true;
+  firstSolveMs = null;
+  wires = board.pairs.map(function () { return null; });
+  live.placed = board.pairs.map(function () { return null; });
+  live.probe = null;
+  manualT0 = null;
+  setStatus("SEARCHING\u2026");
+  var res = await solveCore(board, {
+    budgetMs: BUDGET_MS,
+    sliceMs: 24,
+    live: live,
+    onSlice: function () { render(); },
+    onEvent: function (ev) {
+      if (tk !== runToken) return;
+      if (ev.type === "first") {
+        firstSolveMs = ev.ms;
+        startPulse();
+        setStatus("ROUTED \u2014 " + (ev.ms / 1000).toFixed(2) + " s \u2014 " + ev.total + " cells");
+      } else if (ev.type === "improve") {
+        var t = firstSolveMs != null ? firstSolveMs : ev.ms;
+        setStatus("ROUTED \u2014 " + (t / 1000).toFixed(2) + " s \u2014 " + ev.total + " cells");
+      }
+    },
+    shouldCancel: function () { return tk !== runToken; }
+  });
+  if (tk !== runToken) return;          // cancelled (new board / clear / takeover)
+  running = false;
+  live.probe = null;
+  if (res.solved) {
+    wires = res.cellPaths;
+    render();
+    var tShow = res.firstMs != null ? res.firstMs : res.ms;
+    setStatus("ROUTED \u2014 " + (tShow / 1000).toFixed(2) + " s \u2014 " + res.total + " cells");
+  } else {
+    setStatus("NO ROUTE FOUND", true);
+  }
+}
+
+/* ---------------------------- test hook ---------------------------- */
+
+var hookPromise = null;
+
+window.router = {
+  /* load(board): show a board. board = {size, pairs:[{id, from:[r,c], to:[r,c]}]} */
+  load: function (b) {
+    cancelRun();
+    try {
+      loadBoard(normalizeBoard(b));
+    } catch (err) {
+      if (typeof console !== "undefined") console.error("router.load", err);
+    }
+  },
+  /* solve(): run the solver without animation.
+   * Optional budget override (ms) is for testing only; the spec default
+   * is 20 s per board. Returns Promise<{solved, ms, paths}>. */
+  solve: function (budgetMs) {
+    if (hookPromise) return hookPromise;
+    if (!board) return Promise.resolve({ solved: false, ms: 0, paths: {} });
+    var tk = ++runToken;                // stop any animated run
+    running = false;
+    var budget = (typeof budgetMs === "number" && budgetMs > 0) ? budgetMs : BUDGET_MS;
+    hookPromise = solveCore(board, {
+      budgetMs: budget,
+      sliceMs: 48,
+      shouldCancel: function () { return tk !== runToken; }
+    }).then(
+      function (res) {
+        hookPromise = null;
+        return { solved: res.solved, ms: res.ms, paths: res.paths };
+      },
+      function () {
+        hookPromise = null;
+        return { solved: false, ms: 0, paths: {} };
+      }
+    );
+    return hookPromise;
+  },
+  /* random(size): a board in the same form as load takes, with a solution
+   * guaranteed. */
+  random: function (size) {
+    return makeBoard(size);
+  }
+};
+
+/* ------------------------------- init ------------------------------ */
+
+loadBoard(makeBoard(8));
+</script>
+</body>
+</html>

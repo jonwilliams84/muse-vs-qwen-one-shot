@@ -1,0 +1,41 @@
+Make a 60-second film of the Apollo 11 mission, drawn live in the browser, in one file, index.html, in the current folder.
+
+pad.jpg is a photograph of a Saturn V on its mobile launcher, beside the red tower. lander.jpg is a photograph of the lunar module on the Moon. Open both with your image tool first. Match the shapes, colours and markings you see. Do not load or embed the photographs in the page.
+
+RULES
+1. Use Three.js 0.165.0 as ES modules from cdn.jsdelivr.net, through an importmap for "three" and "three/addons/". Nothing else may come from the network. Every model, texture and sound is made in code.
+2. The film is a function of time. Every position, camera move and effect is worked out from the film's clock, so jumping to a moment shows the same frame as playing up to it. Use a seeded random function, never Math.random.
+3. It opens on a black screen with one button, "LAUNCH". Pressing it starts the film and the sound.
+
+THE FILM. Cuts between shots are hard cuts.
+0 to 8 s, THE PAD. Low camera looking up at the rocket beside its red tower, at dawn. White vapour drifts off the tanks. A countdown runs from 8 to 1, one number a second.
+8 to 18 s, LIFT-OFF. Engines light at 8.0 s and the rocket starts to rise at 9.0 s. Fire and smoke spread sideways across the pad. The rocket clears the top of the tower at 14.0 s. The camera shakes from 8 to 14 s, then steadies.
+18 to 27 s, STAGING. Seen from beside the rocket, high up, with the curved Earth below and a black sky. The first stage engines stop at 20.0 s. The first stage separates at 21.0 s and falls back, turning slowly. The second stage's five engines light at 23.0 s.
+27 to 36 s, THE CROSSING. The command module, joined nose to nose with the lunar module, drifts from left to right. Earth shrinks behind it. The Moon grows ahead of it.
+36 to 50 s, THE DESCENT. The lunar module comes down to a cratered grey surface, engine firing. Its shadow comes up to meet it. Dust blows outwards along the ground from 44.0 s. It touches down at 48.0 s, the engine stops, and the dust clears by 50.0 s.
+50 to 60 s, TRANQUILITY. A slow half circle round the lander, with the flag beside it and Earth in the black sky. No stars, because the sunlit ground is too bright. The picture fades to black from 58 to 60 s.
+
+THE MODELS
+4. Saturn V: 110.6 m tall and 10.1 m across at the base. White, with black roll-pattern blocks as in pad.jpg. Three stages that get narrower, a capsule and an escape tower on top, and five engine bells at the bottom.
+5. Lunar module: gold foil lower stage, grey angular upper stage, four legs with round pads, a ladder on the front leg, two triangular windows.
+6. Moon: at least 200 craters of different sizes on the landing ground, long hard shadows and one light source.
+7. Earth: blue oceans, recognisable continents, white cloud and a thin blue edge of atmosphere.
+
+SOUND, all from the Web Audio API
+8. A low rumble on the pad. A roar from 8 s that fades out by 18 s. A thud at 21 s. Quiet from 27 to 36 s. A soft engine hiss from 36 s that stops dead at 48.0 s. Then silence, except for one quiet held chord from 50 s.
+9. No voices and no recordings.
+
+SCREEN
+10. Black bars top and bottom, making the picture 2.39 to 1.
+11. Bottom left: the shot's name, as written in capitals above, for the first 3 seconds of each shot.
+12. A thin progress bar at the bottom. Clicking it jumps to that moment, in both picture and sound.
+13. After the fade, a "REPLAY" button.
+
+TEST HOOK
+14. Expose window.film.seek(seconds), which pauses, draws that exact frame and then returns, and window.film.time(), which returns the film's clock.
+
+SPEED
+15. It must hold 60 frames a second at 1920 x 1080 on a modern graphics card. Resizing the window must not break it.
+
+HOW IT IS MARKED
+The page must load with no console errors. It is then checked at 1, 7, 8.5, 14, 20.5, 22, 24, 31, 40, 46, 48.5, 55 and 59.9 seconds: does each frame show what the film says happens then? Two jumps to the same moment must give the same picture. A person then judges which film is better to watch. Check your own work at those times with screenshots. When everything above is true, stop.

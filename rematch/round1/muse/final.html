@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lunar Lander</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: #111111;
+    height: 100%;
+  }
+  body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    overflow: hidden;
+  }
+  canvas {
+    width: min(100vw, calc(100vh * 1200 / 700));
+    height: min(100vh, calc(100vw * 700 / 1200));
+    display: block;
+    background: #0b1026;
+  }
+</style>
+</head>
+<body>
+<canvas id="game" width="1200" height="700"></canvas>
+<script>
+(function () {
+  var canvas = document.getElementById('game');
+  var ctx = canvas.getContext('2d');
+
+  var W = 1200;
+  var H = 700;
+
+  var GROUND = [
+    [0, 560], [150, 600], [300, 480], [450, 640], [600, 520],
+    [750, 620], [850, 620], [950, 620], [1050, 540], [1200, 600]
+  ];
+  var PAD_LEFT = 850;
+  var PAD_RIGHT = 950;
+  var PAD_Y = 620;
+
+  var DT = 1 / 60;
+  var GRAVITY = 40;
+  var THRUST = 100;
+  var BURN = 12;
+  var TURN_RATE = 120;
+
+  var x, y, vx, vy, angle, fuel, status, score;
+  var thrusting = false;
+  var paused = false;
+  var accumulator = 0;
+  var lastTime = null;
+  var particles = [];
+
+  var keys = { left: false, right: false, up: false };
+
+  function reset() {
+    x = 200;
+    y = 80;
+    vx = 60;
+    vy = 0;
+    angle = 0;
+    fuel = 100;
+    status = 'flying';
+    score = 0;
+    thrusting = false;
+    paused = false;
+    accumulator = 0;
+    particles = [];
+  }
+  reset();
+
+  function groundYAt(px) {
+    if (px <= GROUND[0][0]) return GROUND[0][1];
+    for (var i = 0; i < GROUND.length - 1; i++) {
+      var x1 = GROUND[i][0], y1 = GROUND[i][1];
+      var x2 = GROUND[i + 1][0], y2 = GROUND[i + 1][1];
+      if (px >= x1 && px <= x2) {
+        if (x2 === x1) return y1;
+        return y1 + (y2 - y1) * (px - x1) / (x2 - x1);
+      }
+    }
+    return GROUND[GROUND.length - 1][1];
+  }
+
+  function corners() {
+    var rad = angle * Math.PI / 180;
+    var c = Math.cos(rad), s = Math.sin(rad);
+    var offsets = [[-12, -14], [12, -14], [12, 14], [-12, 14]];
+    var result = [];
+    for (var i = 0; i < offsets.length; i++) {
+      var dx = offsets[i][0], dy = offsets[i][1];
+      result.push([x + dx * c - dy * s, y + dx * s + dy * c]);
+    }
+    return result;
+  }
+
+  function spawnCrashParticles() {
+    particles = [];
+    for (var i = 0; i < 40; i++) {
+      var a = Math.random() * Math.PI * 2;
+      var speed = 20 + Math.random() * 160;
+      var colors = ['#ff8800', '#ff4400', '#ffcc00', '#ff6600'];
+      particles.push({
+        x: x, y: y,
+        vx: Math.cos(a) * speed,
+        vy: Math.sin(a) * speed - 40,
+        life: 1 + Math.random() * 1.5,
+        size: 2 + Math.random() * 3,
+        color: colors[i % colors.length]
+      });
+    }
+  }
+
+  function crash() {
+    status = 'crashed';
+    score = 0;
+    vx = 0;
+    vy = 0;
+    thrusting = false;
+    spawnCrashParticles();
+    playCrashSound();
+  }
+
+  function land() {
+    status = 'landed';
+    score = 1000 + Math.floor(10 * fuel);
+    vx = 0;
+    vy = 0;
+    thrusting = false;
+    playLandingSound();
+  }
+
+  function segmentsIntersect(ax, ay, bx, by, cx, cy, dx, dy) {
+    var d1 = (dx - cx) * (ay - cy) - (dy - cy) * (ax - cx);
+    var d2 = (dx - cx) * (by - cy) - (dy - cy) * (bx - cx);
+    var d3 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    var d4 = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax);
+    return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) &&
+           ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+  }
+
+  function doStep(input) {
+    if (status !== 'flying') return;
+
+    // 1. Turn
+    if (input.left && !input.right) {
+      angle -= TURN_RATE * DT;
+    } else if (input.right && !input.left) {
+      angle += TURN_RATE * DT;
+    }
+
+    // 2. Change velocity
+    vy += GRAVITY * DT;
+    thrusting = false;
+    if (input.up && fuel > 0) {
+      var rad = angle * Math.PI / 180;
+      vx += Math.sin(rad) * THRUST * DT;
+      vy += -Math.cos(rad) * THRUST * DT;
+      fuel -= BURN * DT;
+      if (fuel < 0) fuel = 0;
+      thrusting = true;
+    }
+
+    // 3. Change position
+    x += vx * DT;
+    y += vy * DT;
+
+    // Off left, right or top edge
+    if (x < 0 || x > W || y < 0) {
+      crash();
+      return;
+    }
+
+    // Touching ground or pad: any ship corner below the terrain line,
+    // or any ship edge crossing a terrain segment.
+    var cs = corners();
+    var touching = false;
+    var minX = cs[0][0], maxX = cs[0][0];
+    for (var i = 0; i < cs.length; i++) {
+      if (cs[i][0] < minX) minX = cs[i][0];
+      if (cs[i][0] > maxX) maxX = cs[i][0];
+      if (cs[i][0] >= 0 && cs[i][0] <= W && cs[i][1] >= groundYAt(cs[i][0])) {
+        touching = true;
+      }
+    }
+    if (!touching) {
+      for (var e = 0; e < 4; e++) {
+        var a = cs[e], b = cs[(e + 1) % 4];
+        for (var g = 0; g < GROUND.length - 1; g++) {
+          if (segmentsIntersect(a[0], a[1], b[0], b[1], GROUND[g][0], GROUND[g][1], GROUND[g + 1][0], GROUND[g + 1][1])) {
+            touching = true;
+            break;
+          }
+        }
+        if (touching) break;
+      }
+    }
+    if (touching) {
+      var norm = ((angle + 180) % 360 + 360) % 360 - 180;
+      if (minX >= PAD_LEFT && maxX <= PAD_RIGHT && vy <= 40 && Math.abs(vx) <= 20 && Math.abs(norm) <= 10) {
+        land();
+      } else {
+        crash();
+      }
+    }
+  }
+
+  function currentInput() {
+    return { left: keys.left, right: keys.right, up: keys.up };
+  }
+
+  // ----- Audio -----
+  var audioCtx = null;
+  var engineOsc = null;
+  var engineGain = null;
+
+  function initAudio() {
+    if (audioCtx) {
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      return;
+    }
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      audioCtx = new AC();
+      engineOsc = audioCtx.createOscillator();
+      engineOsc.type = 'sawtooth';
+      engineOsc.frequency.value = 55;
+      engineGain = audioCtx.createGain();
+      engineGain.gain.value = 0;
+      engineOsc.connect(engineGain);
+      engineGain.connect(audioCtx.destination);
+      engineOsc.start();
+    } catch (e) {
+      audioCtx = null;
+    }
+  }
+
+  function updateEngineSound() {
+    if (!audioCtx || !engineGain) return;
+    var target = (!paused && status === 'flying' && thrusting && fuel > 0) ? 0.07 : 0;
+    if (engineGain.gain.value !== target) {
+      engineGain.gain.value = target;
+    }
+  }
+
+  function playLandingSound() {
+    if (!audioCtx) return;
+    try {
+      var t = audioCtx.currentTime;
+      var o1 = audioCtx.createOscillator();
+      var g1 = audioCtx.createGain();
+      o1.type = 'sine';
+      o1.frequency.value = 523;
+      g1.gain.setValueAtTime(0.15, t);
+      g1.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+      o1.connect(g1); g1.connect(audioCtx.destination);
+      o1.start(t); o1.stop(t + 0.15);
+
+      var o2 = audioCtx.createOscillator();
+      var g2 = audioCtx.createGain();
+      o2.type = 'sine';
+      o2.frequency.value = 784;
+      g2.gain.setValueAtTime(0.15, t + 0.15);
+      g2.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
+      o2.connect(g2); g2.connect(audioCtx.destination);
+      o2.start(t + 0.15); o2.stop(t + 0.4);
+    } catch (e) {}
+  }
+
+  function playCrashSound() {
+    if (!audioCtx) return;
+    try {
+      var t = audioCtx.currentTime;
+      var o = audioCtx.createOscillator();
+      var g = audioCtx.createGain();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(200, t);
+      o.frequency.exponentialRampToValueAtTime(40, t + 0.4);
+      g.gain.setValueAtTime(0.15, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(t); o.stop(t + 0.4);
+    } catch (e) {}
+  }
+
+  // ----- Input -----
+  window.addEventListener('keydown', function (e) {
+    initAudio();
+    if (e.key === 'ArrowLeft') { keys.left = true; e.preventDefault(); }
+    else if (e.key === 'ArrowRight') { keys.right = true; e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { keys.up = true; e.preventDefault(); }
+    else if (e.key === 'r' || e.key === 'R') { reset(); }
+  });
+  window.addEventListener('keyup', function (e) {
+    if (e.key === 'ArrowLeft') keys.left = false;
+    else if (e.key === 'ArrowRight') keys.right = false;
+    else if (e.key === 'ArrowUp') keys.up = false;
+  });
+
+  // ----- Drawing -----
+  function draw() {
+    ctx.fillStyle = '#0b1026';
+    ctx.fillRect(0, 0, W, H);
+
+    // Ground
+    ctx.beginPath();
+    ctx.moveTo(GROUND[0][0], GROUND[0][1]);
+    for (var i = 1; i < GROUND.length; i++) ctx.lineTo(GROUND[i][0], GROUND[i][1]);
+    ctx.lineTo(W, H);
+    ctx.lineTo(0, H);
+    ctx.closePath();
+    ctx.fillStyle = '#8a6d3b';
+    ctx.fill();
+    ctx.strokeStyle = '#cbb27a';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(GROUND[0][0], GROUND[0][1]);
+    for (var j = 1; j < GROUND.length; j++) ctx.lineTo(GROUND[j][0], GROUND[j][1]);
+    ctx.stroke();
+
+    // Landing pad (different colour)
+    ctx.fillStyle = '#00e5ff';
+    ctx.fillRect(PAD_LEFT, PAD_Y, PAD_RIGHT - PAD_LEFT, 12);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(PAD_LEFT, PAD_Y, PAD_RIGHT - PAD_LEFT, 12);
+
+    // Particles
+    for (var p = 0; p < particles.length; p++) {
+      var pt = particles[p];
+      if (pt.life <= 0) continue;
+      ctx.globalAlpha = Math.min(1, pt.life);
+      ctx.fillStyle = pt.color;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Ship
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle * Math.PI / 180);
+
+    if (thrusting && status === 'flying') {
+      var flameLen = 16 + Math.random() * 8;
+      ctx.beginPath();
+      ctx.moveTo(-6, 14);
+      ctx.lineTo(6, 14);
+      ctx.lineTo(0, 14 + flameLen);
+      ctx.closePath();
+      ctx.fillStyle = '#ff8800';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(-3, 14);
+      ctx.lineTo(3, 14);
+      ctx.lineTo(0, 14 + flameLen * 0.6);
+      ctx.closePath();
+      ctx.fillStyle = '#ffcc00';
+      ctx.fill();
+    }
+
+    ctx.beginPath();
+    ctx.moveTo(0, -14);
+    ctx.lineTo(12, 14);
+    ctx.lineTo(-12, 14);
+    ctx.closePath();
+    ctx.fillStyle = '#dddddd';
+    ctx.fill();
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.restore();
+
+    // HUD top left
+    ctx.font = '20px monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText('Fuel: ' + fuel.toFixed(1), 16, 16);
+    ctx.fillStyle = (vy <= 40) ? '#00ff00' : '#ff4444';
+    ctx.fillText('Down: ' + vy.toFixed(1), 16, 48);
+    ctx.fillStyle = (Math.abs(vx) <= 20) ? '#00ff00' : '#ff4444';
+    ctx.fillText('Side: ' + vx.toFixed(1), 16, 80);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText('Angle: ' + angle.toFixed(1), 16, 112);
+
+    // End messages
+    if (status === 'landed') {
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#00ff00';
+      ctx.font = 'bold 48px monospace';
+      ctx.fillText('LANDED', W / 2, 300);
+      ctx.font = '32px monospace';
+      ctx.fillText('Score: ' + score, W / 2, 360);
+    } else if (status === 'crashed') {
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ff4444';
+      ctx.font = 'bold 48px monospace';
+      ctx.fillText('CRASHED', W / 2, 330);
+    }
+  }
+
+  function loop(now) {
+    requestAnimationFrame(loop);
+    if (lastTime === null) lastTime = now;
+    var dtReal = (now - lastTime) / 1000;
+    lastTime = now;
+    if (dtReal > 0.1) dtReal = 0.1;
+    if (dtReal < 0) dtReal = 0;
+
+    if (!paused) {
+      accumulator += dtReal;
+      while (accumulator >= DT && status === 'flying') {
+        doStep(currentInput());
+        accumulator -= DT;
+      }
+      if (status !== 'flying') accumulator = 0;
+    }
+
+    // Update particles
+    for (var i = 0; i < particles.length; i++) {
+      particles[i].x += particles[i].vx * dtReal;
+      particles[i].y += particles[i].vy * dtReal;
+      particles[i].vy += 100 * dtReal;
+      particles[i].life -= dtReal;
+    }
+
+    updateEngineSound();
+    draw();
+  }
+  requestAnimationFrame(loop);
+
+  // ----- Test hook -----
+  window.lander = {
+    state: function () {
+      return { x: x, y: y, vx: vx, vy: vy, angle: angle, fuel: fuel, status: status, score: score };
+    },
+    reset: function () { reset(); },
+    step: function (n, input) {
+      paused = true;
+      var inp = {
+        left: !!(input && input.left),
+        right: !!(input && input.right),
+        up: !!(input && input.up)
+      };
+      for (var i = 0; i < n; i++) {
+        doStep(inp);
+      }
+      updateEngineSound();
+    }
+  };
+})();
+</script>
+</body>
+</html>

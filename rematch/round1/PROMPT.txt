@@ -1,0 +1,38 @@
+Build a lunar lander game in one file, index.html, in the current folder. Plain JavaScript and Canvas 2D. No libraries, no external files, no network.
+
+Follow this spec exactly. Where it gives a number, use that number. Where it says nothing, keep it simple and add nothing.
+
+WORLD
+1. The canvas is 1200 x 700 units, scaled to fit the window with its shape kept. x goes right, y goes down.
+2. The ground is this line, joined by straight segments: (0,560) (150,600) (300,480) (450,640) (600,520) (750,620) (850,620) (950,620) (1050,540) (1200,600).
+3. The landing pad is the flat part from x=850 to x=950 at y=620. Draw it in a different colour from the ground.
+
+SHIP
+4. The ship is 24 wide and 28 tall. Its position is its centre. It starts at (200,80), moving right at 60 units a second, not falling, upright, with 100 fuel.
+5. Gravity is 40 units per second squared, downwards.
+6. The engine pushes at 100 units per second squared in the direction the ship's nose points. It burns 12 fuel a second. At 0 fuel it stops.
+7. The ship turns at 120 degrees a second. Angle 0 is upright and clockwise is positive. It has no spin of its own: let go and it stops turning.
+8. Physics runs in fixed steps of 1/60 second, whatever the screen's refresh rate. In each step: turn, then change velocity, then change position.
+
+CONTROLS
+9. Left and Right arrows turn. Up arrow fires the engine. R restarts from the exact starting state.
+
+LANDING
+10. When any part of the ship touches the ground or the pad, the round ends at once and the ship stops.
+11. It is a landing only if all of these are true: the whole width of the ship is over the pad, downward speed is 40 or less, sideways speed is 20 or less, and the angle is within 10 degrees of upright. Anything else is a crash.
+12. Score for a landing is 1000 plus 10 for each unit of fuel left, rounded down. A crash scores 0.
+13. Flying off the left, right or top edge is a crash.
+
+LOOK AND SOUND
+14. Always show, top left: fuel, downward speed, sideways speed, angle. Each speed is green when it is safe to land and red when it is not.
+15. Show a flame while the engine fires, at least 30 particles on a crash, and "LANDED" with the score, or "CRASHED", at the end.
+16. Engine noise plays only while the engine fires. A landing and a crash each have their own sound. Make all sound with the Web Audio API, starting on the first key press.
+
+TEST HOOK
+17. Expose window.lander with:
+    - state(): returns {x, y, vx, vy, angle, fuel, status, score}. status is "flying", "landed" or "crashed".
+    - reset(): the same as pressing R.
+    - step(n, input): stops the normal clock, then runs n physics steps at once with input {left, right, up}, each true or false.
+
+HOW IT IS MARKED
+A robot pilot flies your game through window.lander and checks rules 4 to 13. A person then judges rules 14 to 16 by playing it. When everything above is true, stop.

@@ -1,0 +1,34 @@
+Build a wire routing puzzle in one file, index.html, in the current folder. Plain HTML, CSS and JavaScript. No libraries, no external files, no network. It looks like a small circuit board, and it can solve itself.
+
+Follow this spec exactly. Where it gives a number, use that number. Where it says nothing, keep it simple and add nothing.
+
+THE PUZZLE
+1. The board is a square grid of cells, from 5 x 5 up to 14 x 14.
+2. Some cells hold pins. Pins come in pairs, and each pair has a letter: A, B, C and so on, up to 14 pairs.
+3. A wire joins the two pins of a pair. It moves from cell to cell: up, down, left or right, never diagonally.
+4. No two wires may share a cell, a wire may not visit a cell twice, and a wire may not pass through any pin except its own two ends.
+5. The board is solved when every pair is joined. Cells may be left empty.
+
+THE SOLVER
+6. Write the solver yourself, in the page. It must work on any board that has a solution, not just the ones built in.
+7. It has 20 seconds for each board. If it finds nothing in that time, it says "NO ROUTE FOUND".
+8. Among solved boards, less wire is better. Total wire is the number of cells used by all the wires, pins included. Once it has an answer it may keep improving it until the 20 seconds are up.
+9. The page must not freeze while it works.
+
+THE SCREEN
+10. Dark background, faint grid lines, and pins drawn as glowing discs with their letter on. Each pair has its own bright colour, and no two colours are easily confused.
+11. "ROUTE ALL" runs the solver and shows it working: wires grow, hit dead ends, back up and try again, live on the board. Show at least 20 changes a second while it searches.
+12. When the board is solved, all wires pulse once and the page shows "ROUTED", the time taken and the total wire.
+13. "NEW BOARD" makes a random board that is certain to have a solution. A size control goes from 5 to 14.
+14. "CLEAR" removes all wires.
+15. You can route by hand: press on a pin, drag through cells, let go on its partner. Dragging back along a wire shortens it. Dragging into another wire is refused. Letting go anywhere else removes the wire.
+16. The board fits the window at any size, with nothing cut off.
+
+TEST HOOK
+17. Expose window.router with:
+    - load(board): shows a board. board is {size: 6, pairs: [{id: "A", from: [row, col], to: [row, col]}, ...]}. Rows and columns count from 0 at the top left.
+    - solve(): runs the solver without the animation, so it is as fast as possible. It returns a Promise of {solved, ms, paths}. paths is an object from each letter to its list of [row, col] cells, from one pin to the other. If nothing was found, solved is false.
+    - random(size): returns a board in the same form as load takes, certain to have a solution.
+
+HOW IT IS MARKED
+The same 20 boards are given to your solver through window.router, from 6 x 6 up to 14 x 14. Each one passes if solve() returns within 20 seconds and every rule in 2 to 5 holds. If two programs pass the same number of boards, the one with less total wire wins. Then ten boards from random() are checked. A person judges rules 10 to 16. You are not shown the 20 boards, so test on your own. When everything above is true, stop.

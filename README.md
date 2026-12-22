@@ -1,5 +1,7 @@
 # Muse vs Qwen: one shot each
 
+**New: [the rematch](rematch)**, with four new jobs and much tighter prompts.
+
 The prompts and the code from a head-to-head between two open-weight coding models: **Muse Glimmer 1.5 30B** and **Qwen4-35B-A3B**. Four jobs, one prompt each, nobody helping.
 
 Everything in the `qwen` and `muse` folders is what the models wrote, untouched. The prompts, the broken game and its checker are ours. `first.html` is the first complete version each one saved. `final.html` is what it handed over when it said it was done.

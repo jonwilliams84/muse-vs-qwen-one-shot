@@ -1,0 +1,16 @@
+<!doctype html><title>reference</title><script>
+// Negotiated-congestion routing: every wire takes its cheapest route, shared cells get dearer until nobody shares.
+let B; const D=[[0,1],[1,0],[0,-1],[-1,0]];
+function route(n,pin,id,s,t,cost){const N=n*n,d=new Float64Array(N).fill(1e18),pv=new Int32Array(N).fill(-1),H=[[0,s]];d[s]=0;
+ while(H.length){let m=0;for(let i=1;i<H.length;i++)if(H[i][0]<H[m][0])m=i;const [c,u]=H[m];H[m]=H[H.length-1];H.pop();if(c>d[u])continue;if(u===t)break;const r=u/n|0,k=u%n;
+  for(const[x,y]of D){const a=r+x,b=k+y;if(a<0||b<0||a>=n||b>=n)continue;const v=a*n+b;if(pin[v]>=0&&pin[v]!==id)continue;const e=c+cost(v);if(e<d[v]){d[v]=e;pv[v]=u;H.push([e,v])}}}
+ if(d[t]>1e17)return null;const p=[t];while(p[0]!==s)p.unshift(pv[p[0]]);return p}
+window.router={load(b){B=b},async solve(){const t0=performance.now(),n=B.size,N=n*n,pin=new Int32Array(N).fill(-1);B.pairs.forEach((p,i)=>{pin[p.from[0]*n+p.from[1]]=i;pin[p.to[0]*n+p.to[1]]=i});let best=null,bw=1e9;const lim=2500;
+ while(performance.now()-t0<lim){const h=new Float64Array(N),use=new Int32Array(N),P=B.pairs.map(()=>null);let pf=.3;
+  for(let it=0;it<140&&performance.now()-t0<lim;it++){const o=B.pairs.map((_,i)=>i).sort(()=>Math.random()-.5);
+   for(const i of o){if(P[i])P[i].forEach(v=>use[v]--);const p=B.pairs[i];P[i]=route(n,pin,i,p.from[0]*n+p.from[1],p.to[0]*n+p.to[1],v=>(1+h[v])*(1+pf*use[v])+Math.random()*.02);if(!P[i])return{solved:false,ms:0,paths:{}};P[i].forEach(v=>use[v]++)}
+   let bad=0;for(let v=0;v<N;v++)if(use[v]>1){bad++;h[v]+=.4*(use[v]-1)}if(!bad){const w=P.reduce((a,p)=>a+p.length,0);if(w<bw){bw=w;best=P.map(p=>p.slice())}break}pf*=1.12}
+  await new Promise(r=>setTimeout(r))}
+ if(!best)return{solved:false,ms:performance.now()-t0,paths:{}};const paths={};best.forEach((p,i)=>paths[B.pairs[i].id]=p.map(v=>[v/n|0,v%n]));return{solved:true,ms:performance.now()-t0,paths}},
+ random(n){return{size:n,pairs:[{id:'A',from:[0,0],to:[0,n-1]},{id:'B',from:[n-1,0],to:[n-1,n-1]}]}}};
+</script>

@@ -5,7 +5,17 @@
   "scripts": {
     "check:qwen": "CH=chrome node round2/checker/judge.mjs round2/qwen",
     "check:muse": "CH=chrome node round2/checker/judge.mjs round2/muse",
-    "check:broken": "CH=chrome node round2/checker/judge.mjs round2/broken"
+    "check:broken": "CH=chrome node round2/checker/judge.mjs round2/broken",
+    "rematch:1:qwen": "node rematch/checkers/round1.mjs rematch/round1/qwen/final.html",
+    "rematch:1:muse": "node rematch/checkers/round1.mjs rematch/round1/muse/final.html",
+    "rematch:2:qwen": "node rematch/checkers/round2.mjs rematch/round2/qwen/final.html",
+    "rematch:2:muse": "node rematch/checkers/round2.mjs rematch/round2/muse/final.html",
+    "rematch:3:qwen": "node rematch/checkers/round3.mjs rematch/round3/qwen/final.html",
+    "rematch:3:muse": "node rematch/checkers/round3.mjs rematch/round3/muse/final.html",
+    "rematch:4:qwen": "node rematch/checkers/round4.mjs rematch/round4/qwen/final.html rematch/shots-qwen",
+    "rematch:4:muse": "node rematch/checkers/round4.mjs rematch/round4/muse/final.html rematch/shots-muse"
   },
-  "dependencies": { "playwright-core": "^1.50.0" }
+  "dependencies": {
+    "playwright-core": "^1.50.0"
+  }
 }

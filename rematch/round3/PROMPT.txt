@@ -1,0 +1,46 @@
+Build a music box in one file, index.html, in the current folder. Plain JavaScript and the Web Audio API. No libraries, no audio files, no network. It plays the tune below, note for note.
+
+THE TUNE
+1. 120 beats a minute, 4 beats in a bar, 8 bars: 16 seconds exactly.
+2. A4 is 440 Hz, in equal temperament.
+3. Each note is written NAME:BEATS, and R is a rest. Notes follow one another with no gaps.
+
+LEAD
+Bar 1  E5:1 G5:0.5 A5:0.5 B5:1 A5:1
+Bar 2  G5:1.5 E5:0.5 D5:1 R:1
+Bar 3  C5:1 E5:0.5 G5:0.5 A5:1 G5:1
+Bar 4  F#5:2 D5:1 R:1
+Bar 5  E5:1 G5:0.5 A5:0.5 B5:1 D6:1
+Bar 6  C6:1.5 B5:0.5 A5:1 R:1
+Bar 7  G5:0.5 A5:0.5 B5:1 F#5:1 D5:1
+Bar 8  E5:3 R:1
+
+BASS, one note a beat, four a bar
+Bar 1  E2 E2 B2 E2
+Bar 2  G2 G2 D3 G2
+Bar 3  C3 C3 G2 C3
+Bar 4  D3 D3 A2 D3
+Bar 5  E2 E2 B2 E2
+Bar 6  A2 A2 E3 A2
+Bar 7  G2 G2 D3 D3
+Bar 8  E2 B2 E2 R
+
+DRUMS, every bar
+Kick on beats 1 and 3. Snare on beats 2 and 4. Closed hi-hat every half beat.
+
+SOUND
+4. Lead, bass, kick, snare and hi-hat must be five clearly different sounds. The lead is the loudest and the bass can be heard under it.
+5. No clicks at the start or end of notes. The mix never clips.
+6. It must be pleasant to listen to. Choose your own instruments and effects, but any effect must leave the pitch and timing of every note clear.
+
+SCREEN
+7. Show the whole tune as a piano roll: 8 bars across, lead and bass in different colours, drums on three rows underneath.
+8. A playhead crosses it in time with the sound, and each note lights up while it plays.
+9. One Play/Stop button. The space bar does the same. Play always starts from bar 1. At the end it loops with no gap.
+10. Five mute buttons, one for each part. They work while the tune is playing.
+
+TEST HOOK
+11. Expose window.musicbox.render(parts). It returns a Promise of an AudioBuffer: one pass of the tune, 16 seconds, 44,100 Hz, made with OfflineAudioContext and the same instruments as the live version. parts is a list such as ["lead"], or all of "lead", "bass", "kick", "snare", "hat".
+
+HOW IT IS MARKED
+Each part is rendered on its own through window.musicbox and every note's pitch, start time and length is measured. The full mix is checked for clipping. A person then judges which one sounds better. When everything above is true, stop.
