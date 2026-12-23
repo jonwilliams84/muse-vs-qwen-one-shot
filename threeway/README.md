@@ -15,7 +15,7 @@ Download the repo and open any `index.html` in a browser. No internet connection
 | 3. Black hole | [prompt](round3/PROMPT.txt) | [page](round3/qwen/index.html) | [page](round3/muse/index.html) | [page](round3/nemotron/index.html) (black) |
 | 4. The heist | [prompt](round4/PROMPT.txt) | [page](round4/qwen/index.html) | [page](round4/muse/index.html) (stops at lock 5) | [crack.js](round4/nemotron/crack.js) only (does not run) |
 | 5. Clockwork orrery | [prompt](round5/PROMPT.txt) | [script](round5/qwen/orrery.py) · [picture](round5/qwen/still.jpg) | [script](round5/muse/orrery.py) · [picture](round5/muse/still.jpg) | [script](round5/nemotron/orrery.py) (never run) |
-| 6. 3D platform game | [prompt](round6/PROMPT.txt) | [page](round6/qwen/index.html) | [page](round6/muse/index.html) | [page](round6/nemotron/index.html) (does not start) |
+| 6. 3D platform game | [prompt](round6/PROMPT.txt) | [page](round6/qwen/index.html) | [page](round6/muse/index.html) (can't be played) | [page](round6/nemotron/index.html) (does not start) |
 
 Round 5 needs Blender 5.3: `blender -b --factory-startup -P orrery.py`. It saves `orrery.blend` and `still.png` next to the script.
 
@@ -30,15 +30,15 @@ Score out of 100, then the checking script's result, then the time taken.
 | 3. Black hole | **84.0** · 27/27 · 14 min | **64.7** · 24/27 · 75 min | **22.4** · 3/27 · 8 min |
 | 4. The heist | **73.0** · 22/24 · 75 min | **73.5** · 22/24 · 26 min | **0** · nothing to check · 13 min |
 | 5. Clockwork orrery | **80.2** · 18/20 · 26 min | **71.8** · 19/20 · 56 min | **0** · nothing to check · 3 min |
-| 6. 3D platform game | **44.2** · 11/26 · 45 min | **55.9** · 22/26 · 50 min | **17.0** · 0/26 · 4 min |
-| Average | **64.6** | **63.4** | **15.4** |
+| 6. 3D platform game | **44.2** · 11/26 · 45 min | **43.2** · 22/26 · 50 min | **10.0** · 0/26 · 4 min |
+| Average | **64.6** | **61.3** | **14.3** |
 
-The gap between Qwen and Muse is smaller than the give in the marking. Call it a draw.
+Qwen wins four rounds to Muse's two, by just over three points on average. Every job was only run once, so another day might be closer.
 
 ## How it was marked
 
 - **Half for accuracy:** the checking scripts in `checkers`. The models were told what would be checked, but never saw the scripts. Round 1 is different: 90% of its score is lap times and race points.
-- **40% for quality:** following the brief, looks, motion, sound, code, and whether you would show it to a friend. Gemini marked the films without knowing whose they were. Claude marked them too, but did know. The two are averaged.
+- **40% for quality:** following the brief, looks, motion, sound, code, and whether you would show it to a friend. Gemini marked the films without knowing whose they were. Claude marked them too, but did know. The two are averaged. In round 6 a person played the games as well: Muse's and Nemotron's can't be played, so they get nothing for quality.
 - **10% for speed:** the quickest to finish gets all ten, even if what it finished does not work.
 - Two of the round 3 checks were faulty. They were repaired and run again for all three models.
 
