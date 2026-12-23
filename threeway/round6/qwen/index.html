@@ -1,0 +1,1794 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>SKYWARD — a tiny 3D platformer</title>
+<style>
+  :root{
+    --sky1:#8ec9ff; --sky2:#dff1ff; --accent:#ffd75e; --ink:#20304a;
+    --panel:rgba(12,20,34,.82);
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{width:100%;height:100%;overflow:hidden;background:#0b1220;
+    font-family:"Avenir Next","Segoe UI",Roboto,Helvetica,Arial,system-ui,sans-serif;
+    color:#fff;-webkit-font-smoothing:antialiased;user-select:none;touch-action:none}
+  #gl{position:fixed;inset:0;width:100%;height:100%;display:block}
+  .overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
+    flex-direction:column;text-align:center;pointer-events:none}
+  .hidden{display:none!important}
+
+  /* ---------- HUD ---------- */
+  #hud{position:fixed;top:0;left:0;right:0;display:flex;justify-content:space-between;
+    padding:14px 20px;pointer-events:none;font-weight:700;
+    text-shadow:0 2px 6px rgba(0,0,0,.45);align-items:flex-start}
+  .pill{display:flex;align-items:center;gap:8px;background:var(--panel);
+    padding:8px 14px;border-radius:999px;font-size:20px;letter-spacing:.5px;
+    box-shadow:0 4px 14px rgba(0,0,0,.25);backdrop-filter:blur(4px)}
+  .pill .ico{width:22px;height:22px;display:inline-block}
+  #livesPill{gap:6px}
+  .heart{width:20px;height:20px;position:relative;transform:rotate(-45deg);margin:0 2px;
+    background:#ff5b79;border-radius:3px 0 0 0;transition:transform .2s,opacity .2s}
+  .heart::before,.heart::after{content:"";position:absolute;width:20px;height:20px;
+    background:#ff5b79;border-radius:50%}
+  .heart::before{top:-10px;left:0}.heart::after{top:0;left:10px}
+  .heart.lost{opacity:.22;transform:rotate(-45deg) scale(.8)}
+  #timePill{font-variant-numeric:tabular-nums}
+  #coinPill.bump{animation:bump .3s}
+  @keyframes bump{0%{transform:scale(1)}40%{transform:scale(1.18)}100%{transform:scale(1)}}
+
+  /* ---------- Title ---------- */
+  #title{background:radial-gradient(120% 90% at 50% 8%,rgba(0,0,0,0) 40%,rgba(4,8,16,.55) 100%)}
+  #title h1{font-size:min(11vw,86px);font-weight:900;letter-spacing:.14em;line-height:1;
+    background:linear-gradient(180deg,#fff,#ffd75e 60%,#ff9d5c);
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+    filter:drop-shadow(0 6px 18px rgba(0,0,0,.45));animation:floaty 3.4s ease-in-out infinite}
+  #title .sub{margin-top:10px;font-size:min(3.4vw,20px);letter-spacing:.34em;
+    text-transform:uppercase;opacity:.92;text-shadow:0 2px 10px rgba(0,0,0,.5)}
+  #title .levels{margin-top:34px;display:flex;gap:14px;pointer-events:auto}
+  .lvbtn{pointer-events:auto;cursor:pointer;border:0;color:var(--ink);font-weight:800;
+    font-size:16px;padding:12px 22px;border-radius:14px;background:linear-gradient(180deg,#fff,#ffe9a8);
+    box-shadow:0 6px 0 #c99a3a,0 10px 22px rgba(0,0,0,.35);transition:transform .08s,box-shadow .08s}
+  .lvbtn:active{transform:translateY(4px);box-shadow:0 2px 0 #c99a3a,0 6px 14px rgba(0,0,0,.3)}
+  .lvbtn small{display:block;font-weight:600;opacity:.7;font-size:11px;letter-spacing:.08em}
+  #pressStart{margin-top:30px;font-size:15px;letter-spacing:.22em;text-transform:uppercase;
+    opacity:.85;animation:blink 1.6s steps(2,start) infinite}
+  @keyframes blink{50%{opacity:.25}}
+  @keyframes floaty{50%{transform:translateY(-8px)}}
+
+  /* ---------- Clear / Over ---------- */
+  #clear h1,#over h1{font-size:min(9vw,64px);font-weight:900;letter-spacing:.06em;
+    filter:drop-shadow(0 6px 18px rgba(0,0,0,.5))}
+  #clear h1{color:#aef7b1}#over h1{color:#ff8f8f}
+  #clear .stats,#over .stats{margin-top:14px;font-size:20px;opacity:.95;letter-spacing:.04em}
+  #clear .next,#over .next{margin-top:26px;font-size:15px;letter-spacing:.2em;text-transform:uppercase;
+    animation:blink 1.5s steps(2,start) infinite}
+  .dim{position:fixed;inset:0;background:rgba(4,8,16,.45);backdrop-filter:blur(2px)}
+
+  /* ---------- Hint / toast ---------- */
+  #hint{position:fixed;bottom:16px;left:0;right:0;text-align:center;font-size:13px;
+    letter-spacing:.06em;opacity:.85;text-shadow:0 2px 6px rgba(0,0,0,.6);pointer-events:none;
+    transition:opacity 1s}
+  #toast{position:fixed;top:74px;left:50%;transform:translateX(-50%);background:var(--panel);
+    padding:9px 18px;border-radius:999px;font-size:15px;font-weight:700;letter-spacing:.04em;
+    opacity:0;transition:opacity .3s;pointer-events:none;box-shadow:0 6px 18px rgba(0,0,0,.3)}
+  #toast.show{opacity:1}
+  #fade{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity .45s}
+  kbd{display:inline-block;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.25);
+    border-bottom-width:2px;border-radius:6px;padding:1px 7px;font:inherit;font-size:.92em}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+
+<div id="hud" class="hidden">
+  <div class="pill" id="coinPill">
+    <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#ffd75e" stroke="#c9922a" stroke-width="2"/><circle cx="12" cy="12" r="6" fill="none" stroke="#c9922a" stroke-width="1.6"/><rect x="10.6" y="7.6" width="2.8" height="8.8" rx="1.2" fill="#c9922a"/></svg>
+    <span id="coinCount">0</span>
+  </div>
+  <div class="pill" id="timePill"><span id="timeText">0:00</span></div>
+  <div class="pill" id="livesPill"></div>
+</div>
+
+<div id="title" class="overlay">
+  <h1>SKYWARD</h1>
+  <div class="sub">a tiny 3D platformer</div>
+  <div class="levels">
+    <button class="lvbtn" data-level="0">1 · First Light<small>the meadow islands</small></button>
+    <button class="lvbtn" data-level="1">2 · Sunset Spire<small>ferries &amp; springs</small></button>
+  </div>
+  <div id="pressStart">press any key — WASD move · space jump · drag to look</div>
+</div>
+
+<div id="clear" class="overlay hidden">
+  <div class="dim"></div>
+  <h1 id="clearTitle">LEVEL CLEAR!</h1>
+  <div class="stats" id="clearStats"></div>
+  <div class="next" id="clearNext"></div>
+</div>
+
+<div id="over" class="overlay hidden">
+  <div class="dim"></div>
+  <h1>OUT OF LIVES</h1>
+  <div class="stats" id="overStats"></div>
+  <div class="next">press <kbd>R</kbd> to retry · <kbd>Esc</kbd> for title</div>
+</div>
+
+<div id="hint"></div>
+<div id="toast"></div>
+<div id="fade"></div>
+
+<script>
+"use strict";
+/* ================= CORE: level data + deterministic physics =================
+   This block is shared verbatim between index.html and the Node test harness.
+   No DOM / WebAudio references here. */
+
+/* ---- BEGIN LEVEL DATA ---- */
+const LEVEL1_DATA = {"name":"First Light","start":[0,1,0],
+"blocks":[
+{"min":[-4,0,-4],"max":[4,1,4],"kind":"ground"},
+{"min":[7,0,-3],"max":[13,1,3],"kind":"ground"},
+{"min":[15,1.5,-2],"max":[19,2.5,2],"kind":"ground"},
+{"min":[18,2.5,-2],"max":[19,5,2],"kind":"ground"},
+{"min":[15,3,-9],"max":[22,4,-5],"kind":"ground"},
+{"min":[15.5,4,-8.5],"max":[17.5,4.3,-6.5],"kind":"spring"},
+{"min":[12,8,-16],"max":[20,9,-10],"kind":"ground"},
+{"min":[7,8,-14],"max":[9.5,9,-12],"kind":"crumble"},
+{"min":[2.5,8,-14],"max":[5,9,-12],"kind":"crumble"},
+{"min":[-9,8,-16],"max":[0.5,9,-10],"kind":"ground"},
+{"min":[-6,9,-16],"max":[-5,9.4,-10],"kind":"spikes"},
+{"min":[-13,9,-27],"max":[-5,10,-22],"kind":"ground"},
+{"min":[-1,11,-28],"max":[12,12,-21],"kind":"ground"},
+{"min":[25,11,-28],"max":[33,12,-21],"kind":"ground"},
+{"min":[27,12,-26],"max":[31,13.5,-23],"kind":"ground"}],
+"movers":[
+{"size":[3,0.6,3],"from":[-9,8.7,-18],"to":[-9,8.7,-20],"period":240},
+{"size":[3,0.6,3],"from":[14.5,11.7,-24.5],"to":[22.5,11.7,-24.5],"period":300}],
+"enemies":[{"from":[9,1,-2],"to":[9,1,2],"period":180},{"from":[2,12,-24.5],"to":[9,12,-24.5],"period":260}],
+"coins":[[3,1.6,0],[10,1.6,0],[17,3.1,0],[20,4.6,-7],[16.5,13,-7.5],[14,9.6,-13],[8.2,9.6,-13],[3.7,9.6,-13],[-5.5,12,-13],[-9,10.6,-19],[-7,10.6,-25],[4,12.6,-23],[18.5,14,-24.5],[26,12.6,-24.5]],
+"checkpoints":[[16,9,-12],[-8,10,-24]],
+"goal":[29,13.5,-24.5]};
+
+const LEVEL2_DATA = {
+  "name": "Sunset Spire",
+  "start": [0, 1, 0],
+  "blocks": [
+    {"min":[-6,0,-6],"max":[6,1,6],"kind":"ground"},
+    {"min":[9,0,-4],"max":[15,1,4],"kind":"ground"},
+    {"min":[18,1,-5],"max":[24,2,3],"kind":"ground"},
+    {"min":[35,1,-5],"max":[41,2,3],"kind":"ground"},
+    {"min":[36,1,-9],"max":[39,2,-7],"kind":"crumble"},
+    {"min":[36,1,-13],"max":[39,2,-11],"kind":"crumble"},
+    {"min":[34,2,-21],"max":[40,3,-15],"kind":"ground"},
+    {"min":[36,3,-19.5],"max":[38,3.3,-17.5],"kind":"spring"},
+    {"min":[27,5,-26],"max":[33,6,-20],"kind":"ground"},
+    {"min":[29,6,-24.5],"max":[31,6.3,-22.5],"kind":"spring"},
+    {"min":[19,8,-31],"max":[25,9,-25],"kind":"ground"},
+    {"min":[21,9,-29.5],"max":[23,9.3,-27.5],"kind":"spring"},
+    {"min":[11,10.5,-31],"max":[17,12,-25],"kind":"ground"},
+    {"min":[45,7.5,-3],"max":[49,8.5,1],"kind":"ground"}
+  ],
+  "movers": [
+    {"size":[3,0.6,3],"from":[25.5,1.7,-1],"to":[33.5,1.7,-1],"period":420},
+    {"size":[3,0.6,3],"from":[43,2.2,-1],"to":[43,8.2,-1],"period":360}
+  ],
+  "enemies": [
+    {"from":[12,1,-2],"to":[12,1,2],"period":200},
+    {"from":[39.5,2,-3],"to":[39.5,2,1],"period":240}
+  ],
+  "coins": [
+    [0,1.6,-3],[12,1.6,0],[21,2.6,0],[19,2.6,-4],[30,2.6,-1],
+    [36.5,2.6,-3],[37.5,2.6,-8],[37.5,2.6,-12],[35,3.6,-16],
+    [30,6.6,-23],[22,9.6,-30],[20,9.6,-26],[14,12.6,-28],[47,9.1,-1]
+  ],
+  "checkpoints": [[21,2,0],[36.5,2,-1],[35,3,-16],[20,9,-30]],
+  "goal": [14,12,-28]
+};
+const LEVELS = [LEVEL1_DATA, LEVEL2_DATA];
+/* ---- END LEVEL DATA ---- */
+
+const HERO_HALF = 0.4, HERO_TALL = 1.2, HERO_MID = 0.6;
+const ENEMY_HALF = 0.5;
+const TAU = Math.PI * 2;
+
+function pathPos(p, tick) {
+  const f = 0.5 - 0.5 * Math.cos(TAU * tick / p.period);
+  return [
+    p.from[0] + (p.to[0] - p.from[0]) * f,
+    p.from[1] + (p.to[1] - p.from[1]) * f,
+    p.from[2] + (p.to[2] - p.from[2]) * f
+  ];
+}
+
+function createSim(levelIndex) {
+  const L = LEVELS[levelIndex];
+  const S = {
+    levelIndex: levelIndex,
+    tick: 0,
+    lives: 3,
+    status: "playing",
+    coinsTaken: L.coins.map(function () { return false; }),
+    coins: 0,
+    respawn: [L.start[0], L.start[1], L.start[2]],
+    hero: { x: L.start[0], y: L.start[1], z: L.start[2], vx: 0, vy: 0, vz: 0, onGround: true },
+    airJumpUsed: false,
+    upSource: null,
+    jumpBuf: 0,
+    coyote: 0,
+    jumpedThisTick: false,
+    prevJump: false,
+    movers: L.movers.map(function (m) { const c = pathPos(m, 0); return { x: c[0], y: c[1], z: c[2] }; }),
+    enemies: L.enemies.map(function (e) { const c = pathPos(e, 0); return { x: c[0], y: c[1], z: c[2], alive: true }; }),
+    crumble: L.blocks.map(function () { return { gone: false, armedAt: -1, backAt: 0 }; })
+  };
+
+  function heroBox() {
+    const h = S.hero;
+    return {
+      minx: h.x - HERO_HALF, maxx: h.x + HERO_HALF,
+      miny: h.y, maxy: h.y + HERO_TALL,
+      minz: h.z - HERO_HALF, maxz: h.z + HERO_HALF
+    };
+  }
+
+  function boxOverlapHero(b) {
+    const h = S.hero;
+    return h.x + HERO_HALF > b.minx && h.x - HERO_HALF < b.maxx &&
+           h.y + HERO_TALL > b.miny && h.y < b.maxy &&
+           h.z + HERO_HALF > b.minz && h.z - HERO_HALF < b.maxz;
+  }
+
+  function solidBoxes() {
+    const out = [];
+    for (let i = 0; i < L.blocks.length; i++) {
+      const b = L.blocks[i];
+      if (b.kind === "spikes") continue;
+      if (b.kind === "crumble" && S.crumble[i].gone) continue;
+      out.push({ minx: b.min[0], maxx: b.max[0], miny: b.min[1], maxy: b.max[1], minz: b.min[2], maxz: b.max[2], kind: b.kind, idx: i });
+    }
+    for (let i = 0; i < L.movers.length; i++) {
+      const m = L.movers[i], c = S.movers[i], s = m.size;
+      out.push({
+        minx: c.x - s[0] / 2, maxx: c.x + s[0] / 2,
+        miny: c.y - s[1] / 2, maxy: c.y + s[1] / 2,
+        minz: c.z - s[2] / 2, maxz: c.z + s[2] / 2,
+        kind: "mover", idx: i
+      });
+    }
+    return out;
+  }
+
+  function overlapXZ(a, b) {
+    return a.maxx > b.minx && a.minx < b.maxx && a.maxz > b.minz && a.minz < b.maxz;
+  }
+
+  function die() {
+    S.lives--;
+    const h = S.hero;
+    if (S.lives <= 0) {
+      // Level begins again from nothing.
+      S.lives = 3;
+      S.tick = 0;
+      S.coins = 0;
+      S.coinsTaken = L.coins.map(function () { return false; });
+      S.respawn = [L.start[0], L.start[1], L.start[2]];
+      S.movers = L.movers.map(function (m) { const c = pathPos(m, 0); return { x: c[0], y: c[1], z: c[2] }; });
+      S.enemies = L.enemies.map(function (e) { const c = pathPos(e, 0); return { x: c[0], y: c[1], z: c[2], alive: true }; });
+      S.crumble = L.blocks.map(function () { return { gone: false, armedAt: -1, backAt: 0 }; });
+      h.x = L.start[0]; h.y = L.start[1]; h.z = L.start[2];
+      h.vx = 0; h.vy = 0; h.vz = 0; h.onGround = true;
+      S.airJumpUsed = false; S.upSource = null; S.jumpBuf = 0; S.coyote = 0; S.jumpedThisTick = false;
+      return;
+    }
+    h.x = S.respawn[0]; h.y = S.respawn[1]; h.z = S.respawn[2];
+    h.vx = 0; h.vy = 0; h.vz = 0; h.onGround = true;
+    S.airJumpUsed = false; S.upSource = null; S.jumpBuf = 0; S.coyote = 0; S.jumpedThisTick = false;
+  }
+
+  function moveAxis(axis, v0) {
+    const h = S.hero;
+    let v = v0;
+    if (axis === 1) h.onGround = false; // re-set below if this is a landing
+    if (axis === 0) h.x += v / 60;
+    else if (axis === 1) h.y += v / 60;
+    else h.z += v / 60;
+    let hit = false;
+    const landings = [];
+    const solids = solidBoxes();
+    for (let guard = 0; guard < 8; guard++) {
+      let sb = null;
+      for (let i = 0; i < solids.length; i++) {
+        if (boxOverlapHero(solids[i])) { sb = solids[i]; break; }
+      }
+      if (!sb) break;
+      if (axis === 1) {
+        if (v > 0) h.y = sb.miny - HERO_TALL;
+        else if (v < 0) { h.y = sb.maxy; landings.push(sb); }
+        else {
+          const penUp = (h.y + HERO_TALL) - sb.miny;
+          const penDown = sb.maxy - h.y;
+          if (penUp <= penDown) h.y = sb.miny - HERO_TALL; else h.y = sb.maxy;
+        }
+      } else {
+        const half = HERO_HALF;
+        if (v > 0) { if (axis === 0) h.x = sb.minx - half; else h.z = sb.minz - half; }
+        else if (v < 0) { if (axis === 0) h.x = sb.maxx + half; else h.z = sb.maxz + half; }
+        else {
+          const penA = (axis === 0 ? h.x + half : h.z + half) - (axis === 0 ? sb.minx : sb.minz);
+          const penB = (axis === 0 ? sb.maxx : sb.maxz) - (axis === 0 ? h.x - half : h.z - half);
+          if (penA <= penB) { if (axis === 0) h.x = sb.minx - half; else h.z = sb.minz - half; }
+          else { if (axis === 0) h.x = sb.maxx + half; else h.z = sb.maxz + half; }
+        }
+      }
+      hit = true;
+      v = 0;
+    }
+    if (hit) {
+      if (axis === 0) h.vx = 0;
+      else if (axis === 2) h.vz = 0;
+      else h.vy = 0;
+    }
+    if (hit && axis === 1 && v0 < 0) {
+      // Landing.
+      h.onGround = true;
+      S.airJumpUsed = false;
+      S.coyote = 0;
+      for (let i = 0; i < landings.length; i++) {
+        const sb = landings[i];
+        if (sb.kind === "spring") { h.vy = 20; S.upSource = "spring"; }
+        else if (sb.kind === "crumble") {
+          const c = S.crumble[sb.idx];
+          if (!c.gone && c.armedAt < 0) c.armedAt = S.tick;
+        }
+      }
+    }
+    return hit;
+  }
+
+  function step(input) {
+    if (S.status !== "playing") return;
+    input = input || {};
+    const h = S.hero;
+    const wasGround = h.onGround;
+
+    /* ---- Rule 4: tick up, movers & enemies take new places, carry hero ---- */
+    S.tick++;
+    const newC = [];
+    for (let i = 0; i < L.movers.length; i++) {
+      newC.push(pathPos(L.movers[i], S.tick));
+    }
+    // Carry: hero standing on a mover (old top, XZ overlap) moves with it.
+    // Vertical carry snaps to the exact new top (float-identical to solidBoxes),
+    // horizontal/depth carry accumulates the delta.
+    if (h.onGround) {
+      const hb = heroBox();
+      for (let i = 0; i < L.movers.length; i++) {
+        const m = L.movers[i], c = S.movers[i], s = m.size;
+        const oldTop = c.y + s[1] / 2;
+        if (Math.abs(h.y - oldTop) < 1e-6) {
+          const ob = { minx: c.x - s[0] / 2, maxx: c.x + s[0] / 2, minz: c.z - s[2] / 2, maxz: c.z + s[2] / 2 };
+          if (overlapXZ(hb, ob)) {
+            h.x += newC[i][0] - c.x;
+            h.z += newC[i][2] - c.z;
+            h.y = newC[i][1] + s[1] / 2;
+          }
+        }
+      }
+    }
+    for (let i = 0; i < L.movers.length; i++) {
+      S.movers[i].x = newC[i][0]; S.movers[i].y = newC[i][1]; S.movers[i].z = newC[i][2];
+    }
+    for (let i = 0; i < L.enemies.length; i++) {
+      const e = L.enemies[i];
+      if (!S.enemies[i].alive) continue;
+      const c = pathPos(e, S.tick);
+      S.enemies[i].x = c[0]; S.enemies[i].y = c[1]; S.enemies[i].z = c[2];
+    }
+    // Crumble timers.
+    for (let i = 0; i < L.blocks.length; i++) {
+      const b = L.blocks[i];
+      if (b.kind !== "crumble") continue;
+      const c = S.crumble[i];
+      if (!c.gone && c.armedAt >= 0 && S.tick >= c.armedAt + 30) {
+        c.gone = true;
+        c.backAt = S.tick + 180;
+        c.armedAt = -1;
+      } else if (c.gone && S.tick >= c.backAt) {
+        c.gone = false;
+      }
+    }
+
+    /* ---- Rule 5: running ---- */
+    let ix = input.x || 0, iz = input.z || 0;
+    const len = Math.sqrt(ix * ix + iz * iz);
+    if (len > 1) { ix /= len; iz /= len; }
+    const desX = ix * 7, desZ = iz * 7;
+    const acc = h.onGround ? 1 : 0.5;
+    let dv = desX - h.vx; if (dv > acc) dv = acc; else if (dv < -acc) dv = -acc;
+    h.vx += dv;
+    dv = desZ - h.vz; if (dv > acc) dv = acc; else if (dv < -acc) dv = -acc;
+    h.vz += dv;
+
+    /* ---- Rule 6: jumping ---- */
+    const held = !!input.jump;
+    if (held && !S.prevJump) S.jumpBuf = 6;
+    S.prevJump = held;
+    S.jumpedThisTick = false;
+    if (S.jumpBuf > 0) {
+      if (h.onGround || S.coyote > 0) {
+        h.vy = 12; S.upSource = "jump"; S.jumpBuf = 0; S.coyote = 0; S.jumpedThisTick = true;
+      } else if (!S.airJumpUsed) {
+        h.vy = 10; S.upSource = "jump"; S.airJumpUsed = true; S.jumpBuf = 0; S.jumpedThisTick = true;
+      }
+    }
+    if (S.jumpBuf > 0) S.jumpBuf--;
+    if (!held && h.vy > 5 && S.upSource === "jump") h.vy = 5;
+
+    /* ---- Rule 7: gravity ---- */
+    h.vy -= 0.5;
+    if (h.vy < -25) h.vy = -25;
+
+    /* ---- Rule 8: move x, then z, then y; collide after each ---- */
+    moveAxis(0, h.vx);
+    moveAxis(2, h.vz);
+    moveAxis(1, h.vy);
+
+    // Coyote bookkeeping.
+    if (h.onGround) S.coyote = 0;
+    else if (wasGround && !S.jumpedThisTick) S.coyote = 6;
+    else if (S.coyote > 0) S.coyote--;
+
+    /* ---- Rule 10: pickups, enemies, hazards, goal ---- */
+    const hb = heroBox();
+    const cx = h.x, cy = h.y + HERO_MID, cz = h.z;
+    let died = false;
+
+    for (let i = 0; i < L.coins.length; i++) {
+      if (S.coinsTaken[i]) continue;
+      const c = L.coins[i];
+      const dx = c[0] - cx, dy = c[1] - cy, dz = c[2] - cz;
+      if (dx * dx + dy * dy + dz * dz <= 1) { S.coinsTaken[i] = true; S.coins++; }
+    }
+
+    for (let i = 0; i < L.checkpoints.length; i++) {
+      const c = L.checkpoints[i];
+      const dx = Math.max(c[0] - hb.maxx, 0, hb.minx - c[0]);
+      const dy = Math.max(c[1] - hb.maxy, 0, hb.miny - c[1]);
+      const dz = Math.max(c[2] - hb.maxz, 0, hb.minz - c[2]);
+      if (dx * dx + dy * dy + dz * dz <= 2.25) S.respawn = [c[0], c[1], c[2]];
+    }
+
+    for (let i = 0; i < S.enemies.length; i++) {
+      const e = S.enemies[i];
+      if (!e.alive) continue;
+      const eb = { minx: e.x - ENEMY_HALF, maxx: e.x + ENEMY_HALF, miny: e.y, maxy: e.y + 1, minz: e.z - ENEMY_HALF, maxz: e.z + ENEMY_HALF };
+      if (h.x + HERO_HALF > eb.minx && h.x - HERO_HALF < eb.maxx &&
+          h.y + HERO_TALL > eb.miny && h.y < eb.maxy &&
+          h.z + HERO_HALF > eb.minz && h.z - HERO_HALF < eb.maxz) {
+        if (h.vy < 0 && h.y > e.y + ENEMY_HALF) {
+          e.alive = false;
+          h.vy = 12;
+          S.upSource = "enemy";
+        } else {
+          died = true;
+          break;
+        }
+      }
+    }
+
+    if (!died) {
+      for (let i = 0; i < L.blocks.length; i++) {
+        const b = L.blocks[i];
+        if (b.kind !== "spikes") continue;
+        if (boxOverlapHero({ minx: b.min[0], maxx: b.max[0], miny: b.min[1], maxy: b.max[1], minz: b.min[2], maxz: b.max[2] })) { died = true; break; }
+      }
+    }
+
+    if (!died && h.y < -20) died = true;
+
+    if (died) {
+      die();
+    } else {
+      const g = L.goal;
+      const dx = Math.max(g[0] - hb.maxx, 0, hb.minx - g[0]);
+      const dy = Math.max(g[1] - hb.maxy, 0, hb.miny - g[1]);
+      const dz = Math.max(g[2] - hb.maxz, 0, hb.minz - g[2]);
+      if (dx * dx + dy * dy + dz * dz <= 2.25) S.status = "won";
+    }
+  }
+
+  function state() {
+    return {
+      tick: S.tick,
+      x: S.hero.x, y: S.hero.y, z: S.hero.z,
+      vx: S.hero.vx, vy: S.hero.vy, vz: S.hero.vz,
+      onGround: S.hero.onGround,
+      coins: S.coins,
+      lives: S.lives,
+      status: S.status,
+      movers: S.movers.map(function (m) { return [m.x, m.y, m.z]; })
+    };
+  }
+
+  return { S: S, step: step, state: state, LEVEL: L };
+}
+
+</script>
+<script>
+(function(){
+"use strict";
+const SOLUTIONS = [
+[[31,{"x":1,"z":0,"jump":false}],[31,{"x":1,"z":0,"jump":true}],[10,{"x":1,"z":0,"jump":false}],[7,{"x":-1,"z":0,"jump":false}],[1,{"x":0,"z":0,"jump":false}],[32,{"x":1,"z":0,"jump":false}],[31,{"x":1,"z":0,"jump":true}],[6,{"x":1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":0.31623,"z":-0.94868,"jump":false}],[1,{"x":0.28029,"z":-0.95991,"jump":false}],[1,{"x":0.25178,"z":-0.96778,"jump":false}],[1,{"x":0.23107,"z":-0.97294,"jump":false}],[1,{"x":0.21871,"z":-0.97579,"jump":false}],[1,{"x":0.21527,"z":-0.97655,"jump":false}],[1,{"x":0.21364,"z":-0.97691,"jump":false}],[1,{"x":0.21364,"z":-0.97691,"jump":false}],[1,{"x":0.21364,"z":-0.97691,"jump":false}],[1,{"x":0.21364,"z":-0.97691,"jump":false}],[1,{"x":0.21364,"z":-0.97691,"jump":false}],[1,{"x":0.21364,"z":-0.97691,"jump":false}],[1,{"x":0.21364,"z":-0.97691,"jump":false}],[1,{"x":0.21364,"z":-0.97691,"jump":false}],[1,{"x":0.21364,"z":-0.97691,"jump":false}],[1,{"x":0.21364,"z":-0.97691,"jump":false}],[1,{"x":0.21364,"z":-0.97691,"jump":false}],[1,{"x":0.21364,"z":-0.97691,"jump":false}],[1,{"x":0.21364,"z":-0.97691,"jump":false}],[1,{"x":0.21364,"z":-0.97691,"jump":true}],[1,{"x":0.42425,"z":-0.90554,"jump":true}],[1,{"x":0.42696,"z":-0.90427,"jump":true}],[1,{"x":0.42836,"z":-0.90361,"jump":true}],[2,{"x":0.42837,"z":-0.90361,"jump":true}],[1,{"x":0.42837,"z":-0.90361,"jump":true}],[1,{"x":0.42837,"z":-0.90361,"jump":true}],[1,{"x":0.42837,"z":-0.90361,"jump":true}],[1,{"x":0.42837,"z":-0.90361,"jump":true}],[1,{"x":0.42837,"z":-0.90361,"jump":true}],[1,{"x":0.42837,"z":-0.90361,"jump":true}],[1,{"x":0.42837,"z":-0.90361,"jump":true}],[1,{"x":0.42837,"z":-0.90361,"jump":true}],[1,{"x":0.42837,"z":-0.90361,"jump":true}],[1,{"x":0.42837,"z":-0.90361,"jump":true}],[1,{"x":0.42837,"z":-0.90361,"jump":true}],[1,{"x":0.42837,"z":-0.90361,"jump":true}],[1,{"x":0.42837,"z":-0.90361,"jump":true}],[1,{"x":0.42837,"z":-0.90361,"jump":true}],[1,{"x":0.42837,"z":-0.90361,"jump":true}],[1,{"x":0.42837,"z":-0.90361,"jump":true}],[1,{"x":0.42837,"z":-0.90361,"jump":true}],[1,{"x":0.42837,"z":-0.90361,"jump":true}],[1,{"x":0.42837,"z":-0.90361,"jump":true}],[1,{"x":0.42837,"z":-0.90361,"jump":true}],[1,{"x":0.42837,"z":-0.90361,"jump":true}],[1,{"x":0.42837,"z":-0.90361,"jump":true}],[1,{"x":0.42837,"z":-0.90361,"jump":true}],[1,{"x":0.42837,"z":-0.90361,"jump":true}],[1,{"x":0.42837,"z":-0.90361,"jump":true}],[1,{"x":0.42837,"z":-0.90361,"jump":false}],[1,{"x":0.42837,"z":-0.90361,"jump":false}],[1,{"x":0.42837,"z":-0.90361,"jump":false}],[1,{"x":0.42837,"z":-0.90361,"jump":false}],[1,{"x":0.42837,"z":-0.90361,"jump":false}],[1,{"x":0.42837,"z":-0.90361,"jump":false}],[1,{"x":0.42837,"z":-0.90361,"jump":false}],[1,{"x":-0.97232,"z":0.23366,"jump":false}],[1,{"x":-0.96544,"z":0.26063,"jump":false}],[1,{"x":-0.95923,"z":0.28262,"jump":false}],[1,{"x":-0.95384,"z":0.30032,"jump":false}],[1,{"x":-0.94934,"z":0.31425,"jump":false}],[1,{"x":-0.94581,"z":0.32473,"jump":false}],[1,{"x":-0.9433,"z":0.33194,"jump":false}],[1,{"x":-0.94189,"z":0.33592,"jump":false}],[1,{"x":-0.94167,"z":0.33653,"jump":false}],[1,{"x":-0.94211,"z":0.3353,"jump":false}],[1,{"x":-0.94211,"z":0.3353,"jump":false}],[1,{"x":-0.94211,"z":0.3353,"jump":false}],[1,{"x":-0.94211,"z":0.3353,"jump":false}],[1,{"x":-0.94211,"z":0.3353,"jump":false}],[1,{"x":-0.94211,"z":0.3353,"jump":false}],[1,{"x":-0.94211,"z":0.3353,"jump":false}],[1,{"x":-0.94211,"z":0.3353,"jump":false}],[1,{"x":-0.94211,"z":0.3353,"jump":false}],[1,{"x":-0.94211,"z":0.3353,"jump":false}],[1,{"x":-0.94211,"z":0.3353,"jump":false}],[1,{"x":-0.94211,"z":0.3353,"jump":false}],[1,{"x":-0.94211,"z":0.3353,"jump":false}],[1,{"x":-0.94211,"z":0.3353,"jump":false}],[1,{"x":-0.94211,"z":0.3353,"jump":false}],[1,{"x":-0.94211,"z":0.3353,"jump":false}],[1,{"x":-0.94211,"z":0.3353,"jump":false}],[1,{"x":-0.94211,"z":0.3353,"jump":false}],[1,{"x":-0.94211,"z":0.3353,"jump":false}],[1,{"x":0,"z":0,"jump":false}],[1,{"x":-0.08257,"z":-0.99659,"jump":true}],[1,{"x":-0.05221,"z":-0.99864,"jump":true}],[1,{"x":-0.02523,"z":-0.99968,"jump":true}],[1,{"x":-0.00145,"z":-1,"jump":true}],[1,{"x":0.01926,"z":-0.99981,"jump":true}],[1,{"x":0.03703,"z":-0.99931,"jump":true}],[1,{"x":0.05193,"z":-0.99865,"jump":false}],[1,{"x":0.064,"z":-0.99795,"jump":false}],[1,{"x":0.07322,"z":-0.99732,"jump":false}],[1,{"x":0.07951,"z":-0.99683,"jump":false}],[1,{"x":0.08271,"z":-0.99657,"jump":false}],[1,{"x":0.08256,"z":-0.99659,"jump":false}],[1,{"x":0.08133,"z":-0.99669,"jump":false}],[1,{"x":0.08042,"z":-0.99676,"jump":false}],[1,{"x":0.07982,"z":-0.99681,"jump":false}],[1,{"x":0.07957,"z":-0.99683,"jump":false}],[1,{"x":0.07957,"z":-0.99683,"jump":false}],[1,{"x":0.07957,"z":-0.99683,"jump":false}],[1,{"x":0.07957,"z":-0.99683,"jump":false}],[1,{"x":0.07957,"z":-0.99683,"jump":false}],[1,{"x":0.07957,"z":-0.99683,"jump":false}],[1,{"x":0.07957,"z":-0.99683,"jump":false}],[1,{"x":0.07957,"z":-0.99683,"jump":false}],[1,{"x":0.07957,"z":-0.99683,"jump":false}],[1,{"x":0.07957,"z":-0.99683,"jump":false}],[1,{"x":0.07957,"z":-0.99683,"jump":false}],[1,{"x":0.07957,"z":-0.99683,"jump":false}],[1,{"x":0.07957,"z":-0.99683,"jump":false}],[1,{"x":0.07957,"z":-0.99683,"jump":false}],[1,{"x":0.07957,"z":-0.99683,"jump":false}],[1,{"x":-0.07957,"z":0.99683,"jump":false}],[1,{"x":-0.01874,"z":0.99982,"jump":false}],[19,{"x":0,"z":0,"jump":false}],[1,{"x":-0.10998,"z":-0.99393,"jump":false}],[1,{"x":-0.10837,"z":-0.99411,"jump":false}],[1,{"x":-0.106,"z":-0.99437,"jump":false}],[1,{"x":-0.10387,"z":-0.99459,"jump":false}],[1,{"x":-0.10195,"z":-0.99479,"jump":false}],[1,{"x":-0.10024,"z":-0.99496,"jump":false}],[1,{"x":-0.09873,"z":-0.99511,"jump":false}],[1,{"x":-0.09741,"z":-0.99524,"jump":false}],[1,{"x":-0.09628,"z":-0.99535,"jump":false}],[1,{"x":-0.09534,"z":-0.99545,"jump":false}],[1,{"x":-0.09457,"z":-0.99552,"jump":false}],[1,{"x":-0.094,"z":-0.99557,"jump":false}],[1,{"x":-0.09361,"z":-0.99561,"jump":false}],[1,{"x":-0.09341,"z":-0.99563,"jump":false}],[1,{"x":-0.09341,"z":-0.99563,"jump":false}],[1,{"x":-0.09341,"z":-0.99563,"jump":false}],[1,{"x":-0.09341,"z":-0.99563,"jump":false}],[1,{"x":-0.09341,"z":-0.99563,"jump":false}],[1,{"x":-0.09341,"z":-0.99563,"jump":false}],[1,{"x":-0.09341,"z":-0.99563,"jump":false}],[1,{"x":-0.09341,"z":-0.99563,"jump":false}],[1,{"x":-0.09341,"z":-0.99563,"jump":false}],[1,{"x":-0.09341,"z":-0.99563,"jump":false}],[1,{"x":-0.09341,"z":-0.99563,"jump":false}],[1,{"x":-0.09341,"z":-0.99563,"jump":false}],[1,{"x":-0.09341,"z":-0.99563,"jump":false}],[1,{"x":-0.09341,"z":-0.99563,"jump":false}],[1,{"x":-0.09341,"z":-0.99563,"jump":false}],[1,{"x":-0.09341,"z":-0.99563,"jump":false}],[1,{"x":-0.09341,"z":-0.99563,"jump":false}],[1,{"x":-0.09341,"z":-0.99563,"jump":false}],[1,{"x":-0.09341,"z":-0.99563,"jump":false}],[1,{"x":-0.09341,"z":-0.99563,"jump":false}],[1,{"x":-0.09341,"z":-0.99563,"jump":false}],[1,{"x":-0.09341,"z":-0.99563,"jump":false}],[1,{"x":-0.09341,"z":-0.99563,"jump":false}],[1,{"x":-0.09341,"z":-0.99563,"jump":false}],[1,{"x":-0.09341,"z":-0.99563,"jump":false}],[1,{"x":-0.09341,"z":-0.99563,"jump":false}],[1,{"x":-0.09341,"z":-0.99563,"jump":false}],[1,{"x":-0.09341,"z":-0.99563,"jump":false}],[1,{"x":-0.09341,"z":-0.99563,"jump":false}],[1,{"x":-0.96878,"z":-0.24793,"jump":false}],[1,{"x":-0.98157,"z":-0.19109,"jump":false}],[1,{"x":-0.98979,"z":-0.14255,"jump":false}],[1,{"x":-0.99472,"z":-0.10261,"jump":false}],[1,{"x":-0.99743,"z":-0.0717,"jump":false}],[1,{"x":-0.99871,"z":-0.05068,"jump":false}],[1,{"x":-0.99915,"z":-0.04132,"jump":false}],[1,{"x":-0.99915,"z":-0.04132,"jump":false}],[1,{"x":-0.99992,"z":-0.01229,"jump":false}],[1,{"x":-0.99992,"z":-0.01229,"jump":false}],[1,{"x":-0.99992,"z":-0.01229,"jump":false}],[1,{"x":-0.99992,"z":-0.01229,"jump":false}],[1,{"x":-0.99992,"z":-0.01229,"jump":false}],[1,{"x":-0.99992,"z":-0.01229,"jump":false}],[1,{"x":-0.99992,"z":-0.01229,"jump":false}],[1,{"x":-0.99992,"z":-0.01229,"jump":false}],[1,{"x":-0.99992,"z":-0.01229,"jump":false}],[1,{"x":-0.99992,"z":-0.01229,"jump":false}],[1,{"x":-0.99992,"z":-0.01229,"jump":false}],[1,{"x":-0.99992,"z":-0.01229,"jump":false}],[1,{"x":-0.99992,"z":-0.01229,"jump":false}],[1,{"x":-0.99992,"z":-0.01229,"jump":false}],[1,{"x":-0.99992,"z":-0.01229,"jump":false}],[1,{"x":-0.99992,"z":-0.01229,"jump":false}],[1,{"x":-0.99992,"z":-0.01229,"jump":false}],[1,{"x":-0.99992,"z":-0.01229,"jump":false}],[1,{"x":-0.99992,"z":-0.01229,"jump":false}],[1,{"x":-0.99992,"z":-0.01229,"jump":false}],[1,{"x":-0.99992,"z":-0.01229,"jump":false}],[1,{"x":-0.99992,"z":-0.01229,"jump":false}],[1,{"x":-0.99992,"z":-0.01229,"jump":false}],[1,{"x":-0.99992,"z":-0.01229,"jump":true}],[1,{"x":-1,"z":-0.00053,"jump":true}],[1,{"x":-1,"z":-0.00053,"jump":true}],[1,{"x":-1,"z":-0.00053,"jump":true}],[1,{"x":-1,"z":-0.00053,"jump":true}],[1,{"x":-1,"z":-0.00053,"jump":true}],[1,{"x":-1,"z":-0.00053,"jump":true}],[1,{"x":-1,"z":-0.00053,"jump":true}],[1,{"x":-1,"z":-0.00053,"jump":true}],[1,{"x":-1,"z":-0.00053,"jump":true}],[1,{"x":-1,"z":-0.00053,"jump":true}],[1,{"x":-1,"z":-0.00053,"jump":true}],[1,{"x":-1,"z":-0.00053,"jump":true}],[1,{"x":-1,"z":-0.00053,"jump":true}],[1,{"x":-1,"z":-0.00053,"jump":true}],[1,{"x":-1,"z":-0.00053,"jump":true}],[1,{"x":-1,"z":-0.00053,"jump":true}],[1,{"x":-1,"z":-0.00053,"jump":true}],[1,{"x":-1,"z":-0.00053,"jump":true}],[1,{"x":-1,"z":-0.00053,"jump":false}],[1,{"x":-1,"z":-0.00053,"jump":false}],[1,{"x":-1,"z":-0.00053,"jump":false}],[1,{"x":-1,"z":-0.00053,"jump":false}],[1,{"x":-1,"z":-0.00053,"jump":false}],[1,{"x":-1,"z":-0.00053,"jump":false}],[1,{"x":-1,"z":-0.00053,"jump":false}],[1,{"x":-1,"z":-0.00053,"jump":false}],[1,{"x":-1,"z":-0.00053,"jump":false}],[1,{"x":-1,"z":-0.00053,"jump":false}],[1,{"x":-1,"z":-0.00053,"jump":false}],[1,{"x":-1,"z":-0.00053,"jump":false}],[1,{"x":-1,"z":-0.00053,"jump":false}],[1,{"x":-1,"z":-0.00053,"jump":false}],[1,{"x":-1,"z":-0.00053,"jump":false}],[1,{"x":-1,"z":-0.00053,"jump":false}],[1,{"x":-1,"z":-0.00053,"jump":false}],[1,{"x":-1,"z":-0.00053,"jump":false}],[1,{"x":-1,"z":-0.00053,"jump":false}],[1,{"x":-1,"z":-0.00053,"jump":false}],[1,{"x":1,"z":0.00053,"jump":false}],[1,{"x":1,"z":-0.00025,"jump":false}],[1,{"x":1,"z":-0.00004,"jump":false}],[1,{"x":1,"z":-0.00001,"jump":false}],[1,{"x":1,"z":-0.00001,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":-1,"z":-0.00001,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[17,{"x":1,"z":0,"jump":false}],[1,{"x":-0.14161,"z":-0.98992,"jump":false}],[1,{"x":-0.14875,"z":-0.98887,"jump":false}],[1,{"x":-0.15065,"z":-0.98859,"jump":false}],[1,{"x":-0.14715,"z":-0.98911,"jump":false}],[1,{"x":-0.14427,"z":-0.98954,"jump":false}],[1,{"x":-0.14233,"z":-0.98982,"jump":false}],[1,{"x":-0.14137,"z":-0.98996,"jump":false}],[1,{"x":-0.14137,"z":-0.98996,"jump":false}],[1,{"x":-0.14137,"z":-0.98996,"jump":false}],[1,{"x":-0.14137,"z":-0.98996,"jump":false}],[1,{"x":-0.14137,"z":-0.98996,"jump":false}],[1,{"x":-0.14137,"z":-0.98996,"jump":false}],[1,{"x":-0.14137,"z":-0.98996,"jump":false}],[1,{"x":-0.14137,"z":-0.98996,"jump":false}],[1,{"x":-0.14137,"z":-0.98996,"jump":false}],[1,{"x":-0.14137,"z":-0.98996,"jump":false}],[1,{"x":-0.14137,"z":-0.98996,"jump":false}],[1,{"x":-0.14137,"z":-0.98996,"jump":false}],[1,{"x":-0.14137,"z":-0.98996,"jump":false}],[1,{"x":-0.14137,"z":-0.98996,"jump":false}],[1,{"x":-0.14137,"z":-0.98996,"jump":false}],[1,{"x":-0.14137,"z":-0.98996,"jump":false}],[1,{"x":-0.54588,"z":-0.83786,"jump":false}],[1,{"x":-0.57527,"z":-0.81797,"jump":false}],[1,{"x":-0.59345,"z":-0.80487,"jump":false}],[1,{"x":-0.59689,"z":-0.80232,"jump":false}],[64,{"x":0,"z":0,"jump":false}],[1,{"x":-0.0401,"z":-0.9992,"jump":true}],[1,{"x":-0.03915,"z":-0.99923,"jump":true}],[1,{"x":-0.03831,"z":-0.99927,"jump":true}],[1,{"x":-0.03758,"z":-0.99929,"jump":true}],[1,{"x":-0.03695,"z":-0.99932,"jump":true}],[1,{"x":-0.03643,"z":-0.99934,"jump":true}],[1,{"x":-0.036,"z":-0.99935,"jump":true}],[1,{"x":-0.03567,"z":-0.99936,"jump":true}],[1,{"x":-0.03545,"z":-0.99937,"jump":true}],[1,{"x":-0.03533,"z":-0.99938,"jump":true}],[1,{"x":-0.03533,"z":-0.99938,"jump":true}],[1,{"x":-0.03546,"z":-0.99937,"jump":true}],[1,{"x":-0.03574,"z":-0.99936,"jump":true}],[1,{"x":-0.03618,"z":-0.99935,"jump":true}],[1,{"x":-0.03666,"z":-0.99933,"jump":true}],[1,{"x":-0.03718,"z":-0.99931,"jump":true}],[1,{"x":-0.03775,"z":-0.99929,"jump":true}],[1,{"x":-0.03838,"z":-0.99926,"jump":true}],[1,{"x":-0.03908,"z":-0.99924,"jump":true}],[1,{"x":-0.03987,"z":-0.99921,"jump":false}],[1,{"x":-0.04077,"z":-0.99917,"jump":false}],[1,{"x":-0.04183,"z":-0.99912,"jump":false}],[1,{"x":-0.04311,"z":-0.99907,"jump":false}],[1,{"x":-0.04471,"z":-0.999,"jump":false}],[1,{"x":-0.04688,"z":-0.9989,"jump":false}],[1,{"x":-0.05015,"z":-0.99874,"jump":false}],[1,{"x":-0.05666,"z":-0.99839,"jump":false}],[1,{"x":-0.12617,"z":-0.99201,"jump":false}],[1,{"x":0.10653,"z":0.99431,"jump":false}],[1,{"x":0.07797,"z":0.99696,"jump":false}],[1,{"x":0.04749,"z":0.99887,"jump":false}],[1,{"x":0.0248,"z":0.99969,"jump":false}],[1,{"x":0.01539,"z":0.99988,"jump":false}],[1,{"x":0.01056,"z":0.99994,"jump":false}],[1,{"x":0.00773,"z":0.99997,"jump":false}],[1,{"x":0.00593,"z":0.99998,"jump":false}],[1,{"x":0.00471,"z":0.99999,"jump":false}],[1,{"x":0.00385,"z":0.99999,"jump":false}],[1,{"x":0.00321,"z":0.99999,"jump":false}],[1,{"x":0.00272,"z":1,"jump":false}],[1,{"x":0.00234,"z":1,"jump":false}],[1,{"x":0.00204,"z":1,"jump":false}],[1,{"x":0.0018,"z":1,"jump":false}],[1,{"x":0.0016,"z":1,"jump":false}],[1,{"x":0.00144,"z":1,"jump":false}],[1,{"x":0.0013,"z":1,"jump":false}],[1,{"x":0.00119,"z":1,"jump":false}],[1,{"x":0.00109,"z":1,"jump":false}],[72,{"x":0,"z":0,"jump":false}],[1,{"x":0.00027,"z":-1,"jump":true}],[1,{"x":0.00026,"z":-1,"jump":true}],[1,{"x":0.00025,"z":-1,"jump":true}],[1,{"x":0.00025,"z":-1,"jump":true}],[1,{"x":0.00024,"z":-1,"jump":true}],[1,{"x":0.00024,"z":-1,"jump":true}],[1,{"x":0.00023,"z":-1,"jump":true}],[1,{"x":0.00023,"z":-1,"jump":true}],[1,{"x":0.00023,"z":-1,"jump":true}],[1,{"x":0.00022,"z":-1,"jump":true}],[1,{"x":0.00022,"z":-1,"jump":true}],[1,{"x":0.00022,"z":-1,"jump":true}],[1,{"x":0.00022,"z":-1,"jump":true}],[1,{"x":0.00022,"z":-1,"jump":true}],[1,{"x":0.00022,"z":-1,"jump":true}],[1,{"x":0.00022,"z":-1,"jump":true}],[1,{"x":0.00022,"z":-1,"jump":true}],[1,{"x":0.00022,"z":-1,"jump":true}],[1,{"x":0.00022,"z":-1,"jump":true}],[1,{"x":0.00022,"z":-1,"jump":true}],[1,{"x":0.00022,"z":-1,"jump":true}],[1,{"x":0.00022,"z":-1,"jump":true}],[1,{"x":0.00022,"z":-1,"jump":true}],[1,{"x":0.00022,"z":-1,"jump":true}],[1,{"x":0.00022,"z":-1,"jump":false}],[1,{"x":0.00022,"z":-1,"jump":false}],[1,{"x":0.00022,"z":-1,"jump":false}],[1,{"x":0.00022,"z":-1,"jump":false}],[1,{"x":0.00022,"z":-1,"jump":false}],[1,{"x":0.00022,"z":-1,"jump":false}],[1,{"x":0.00022,"z":-1,"jump":false}],[1,{"x":0.00022,"z":-1,"jump":false}],[1,{"x":0.00022,"z":-1,"jump":false}],[1,{"x":0.00022,"z":-1,"jump":false}],[1,{"x":0.00022,"z":-1,"jump":false}],[1,{"x":0.00022,"z":-1,"jump":false}],[1,{"x":-0.00022,"z":1,"jump":false}],[1,{"x":0.00017,"z":1,"jump":false}],[1,{"x":0.00001,"z":1,"jump":false}],[1,{"x":0,"z":1,"jump":false}],[1,{"x":0,"z":1,"jump":false}],[1,{"x":0,"z":1,"jump":false}],[1,{"x":0.99907,"z":0.04313,"jump":false}],[1,{"x":0.99554,"z":0.09432,"jump":false}],[1,{"x":0.99125,"z":0.13199,"jump":false}],[1,{"x":0.98758,"z":0.1571,"jump":false}],[1,{"x":0.99464,"z":-0.10338,"jump":false}],[1,{"x":0.99475,"z":-0.10238,"jump":false}],[1,{"x":0.9948,"z":-0.10188,"jump":false}],[1,{"x":0.9948,"z":-0.10188,"jump":false}],[1,{"x":0.9948,"z":-0.10188,"jump":false}],[1,{"x":0.9948,"z":-0.10188,"jump":false}],[1,{"x":0.9948,"z":-0.10188,"jump":false}],[1,{"x":0.9948,"z":-0.10188,"jump":false}],[1,{"x":0.9948,"z":-0.10188,"jump":false}],[1,{"x":0.9948,"z":-0.10188,"jump":false}],[1,{"x":0.9948,"z":-0.10188,"jump":false}],[1,{"x":0.9948,"z":-0.10188,"jump":false}],[1,{"x":0.9948,"z":-0.10188,"jump":false}],[1,{"x":0.9948,"z":-0.10188,"jump":false}],[1,{"x":0.9948,"z":-0.10188,"jump":false}],[1,{"x":0.9948,"z":-0.10188,"jump":false}],[1,{"x":0.9948,"z":-0.10188,"jump":false}],[1,{"x":0.9948,"z":-0.10188,"jump":false}],[1,{"x":0.9948,"z":-0.10188,"jump":false}],[1,{"x":0.9948,"z":-0.10188,"jump":false}],[1,{"x":0.9948,"z":-0.10188,"jump":false}],[1,{"x":0.9948,"z":-0.10188,"jump":false}],[1,{"x":0.9948,"z":-0.10188,"jump":false}],[1,{"x":0.9948,"z":-0.10188,"jump":false}],[1,{"x":0.9948,"z":-0.10188,"jump":false}],[1,{"x":0.9948,"z":-0.10188,"jump":false}],[1,{"x":0.9948,"z":-0.10188,"jump":false}],[1,{"x":0.9948,"z":-0.10188,"jump":false}],[1,{"x":0.9948,"z":-0.10188,"jump":true}],[1,{"x":1,"z":-0.00198,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":false}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":true}],[1,{"x":1,"z":-0.00142,"jump":false}],[1,{"x":1,"z":-0.00142,"jump":false}],[1,{"x":1,"z":-0.00142,"jump":false}],[1,{"x":1,"z":-0.00142,"jump":false}],[1,{"x":1,"z":-0.00142,"jump":false}],[1,{"x":1,"z":-0.00142,"jump":false}],[1,{"x":1,"z":-0.00142,"jump":false}],[1,{"x":1,"z":-0.00142,"jump":false}],[1,{"x":1,"z":-0.00142,"jump":false}],[1,{"x":1,"z":-0.00142,"jump":false}],[1,{"x":-1,"z":0.00142,"jump":false}],[1,{"x":-1,"z":-0.00059,"jump":false}],[1,{"x":-1,"z":-0.0001,"jump":false}],[1,{"x":-1,"z":-0.00004,"jump":false}],[1,{"x":-1,"z":-0.00002,"jump":false}],[1,{"x":-1,"z":-0.00001,"jump":false}],[1,{"x":-1,"z":-0.00001,"jump":false}],[1,{"x":-1,"z":-0.00001,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-0.29909,"z":-0.95422,"jump":false}],[1,{"x":-0.30383,"z":-0.95273,"jump":false}],[1,{"x":-0.30464,"z":-0.95247,"jump":false}],[1,{"x":-0.30139,"z":-0.9535,"jump":false}],[1,{"x":-0.29614,"z":-0.95514,"jump":false}],[1,{"x":-0.29276,"z":-0.95619,"jump":false}],[1,{"x":-0.29132,"z":-0.95663,"jump":false}],[1,{"x":-0.29132,"z":-0.95663,"jump":false}],[1,{"x":-0.29132,"z":-0.95663,"jump":false}],[1,{"x":-0.29132,"z":-0.95663,"jump":false}],[1,{"x":-0.29132,"z":-0.95663,"jump":false}],[1,{"x":-0.29132,"z":-0.95663,"jump":false}],[1,{"x":-0.29132,"z":-0.95663,"jump":false}],[1,{"x":-0.29132,"z":-0.95663,"jump":false}],[1,{"x":-0.29132,"z":-0.95663,"jump":false}],[1,{"x":-0.29132,"z":-0.95663,"jump":false}],[1,{"x":-0.29132,"z":-0.95663,"jump":false}],[1,{"x":-0.29132,"z":-0.95663,"jump":false}],[1,{"x":-0.29132,"z":-0.95663,"jump":false}],[1,{"x":-0.29132,"z":-0.95663,"jump":false}],[1,{"x":-0.29132,"z":-0.95663,"jump":false}],[1,{"x":0.99895,"z":-0.04591,"jump":false}],[1,{"x":0.99933,"z":-0.0367,"jump":false}],[1,{"x":0.99957,"z":-0.02917,"jump":false}],[1,{"x":0.99973,"z":-0.02327,"jump":false}],[1,{"x":0.99982,"z":-0.01899,"jump":false}],[1,{"x":0.99987,"z":-0.01634,"jump":false}],[1,{"x":0.99988,"z":-0.0153,"jump":false}],[1,{"x":0.99988,"z":-0.01525,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.99988,"z":-0.01523,"jump":false}],[1,{"x":0.40274,"z":0.91531,"jump":false}],[1,{"x":0.37319,"z":0.92776,"jump":false}],[1,{"x":0.34976,"z":0.93684,"jump":false}],[1,{"x":0.33289,"z":0.94297,"jump":false}],[1,{"x":0.32309,"z":0.94637,"jump":false}],[1,{"x":0.31937,"z":0.94763,"jump":false}],[1,{"x":0.31772,"z":0.94818,"jump":false}],[1,{"x":0.31772,"z":0.94818,"jump":false}],[1,{"x":0.31772,"z":0.94818,"jump":false}],[1,{"x":0.31772,"z":0.94818,"jump":false}],[1,{"x":0.31772,"z":0.94818,"jump":false}],[1,{"x":0.31772,"z":0.94818,"jump":false}],[1,{"x":0.31772,"z":0.94818,"jump":false}],[1,{"x":0.31772,"z":0.94818,"jump":false}],[1,{"x":0.31772,"z":0.94818,"jump":false}],[1,{"x":0.31772,"z":0.94818,"jump":false}],[1,{"x":0.31772,"z":0.94818,"jump":false}],[1,{"x":0.31772,"z":0.94818,"jump":false}],[1,{"x":0.31772,"z":0.94818,"jump":false}],[1,{"x":0.31772,"z":0.94818,"jump":false}],[1,{"x":0.31772,"z":0.94818,"jump":false}],[1,{"x":0.31772,"z":0.94818,"jump":false}],[1,{"x":0.31772,"z":0.94818,"jump":false}],[115,{"x":0,"z":0,"jump":false}],[1,{"x":0.99994,"z":-0.01083,"jump":true}],[1,{"x":0.99994,"z":-0.0107,"jump":true}],[1,{"x":0.99994,"z":-0.01059,"jump":true}],[1,{"x":0.99994,"z":-0.0105,"jump":true}],[1,{"x":0.99995,"z":-0.01042,"jump":true}],[1,{"x":0.99995,"z":-0.01037,"jump":true}],[1,{"x":0.99995,"z":-0.01033,"jump":true}],[1,{"x":0.99995,"z":-0.01031,"jump":true}],[1,{"x":0.99995,"z":-0.01032,"jump":true}],[1,{"x":0.99995,"z":-0.01034,"jump":true}],[1,{"x":0.99995,"z":-0.01039,"jump":true}],[1,{"x":0.99995,"z":-0.01047,"jump":true}],[1,{"x":0.99994,"z":-0.01057,"jump":true}],[1,{"x":0.99994,"z":-0.01071,"jump":true}],[1,{"x":0.99994,"z":-0.01085,"jump":true}],[1,{"x":0.99994,"z":-0.011,"jump":true}],[1,{"x":0.99994,"z":-0.01115,"jump":true}],[1,{"x":0.99994,"z":-0.01131,"jump":true}],[1,{"x":0.99993,"z":-0.01146,"jump":true}],[1,{"x":0.99993,"z":-0.01163,"jump":false}],[1,{"x":0.99993,"z":-0.01179,"jump":false}],[1,{"x":0.99993,"z":-0.01196,"jump":false}],[1,{"x":0.99993,"z":-0.01214,"jump":false}],[1,{"x":0.99992,"z":-0.01232,"jump":false}],[1,{"x":0.99992,"z":-0.01251,"jump":false}],[1,{"x":0.99992,"z":-0.0127,"jump":false}],[1,{"x":0.99992,"z":-0.0129,"jump":false}],[1,{"x":0.99991,"z":-0.01311,"jump":false}],[1,{"x":0.99991,"z":-0.01334,"jump":false}],[1,{"x":0.99991,"z":-0.01357,"jump":false}],[1,{"x":0.9999,"z":-0.01383,"jump":false}],[1,{"x":0.9999,"z":-0.01413,"jump":false}],[1,{"x":0.99989,"z":-0.01457,"jump":false}],[1,{"x":-0.9999,"z":0.01419,"jump":false}],[1,{"x":-0.99997,"z":-0.00835,"jump":false}],[1,{"x":-1,"z":-0.00086,"jump":false}],[1,{"x":-1,"z":-0.00032,"jump":false}],[1,{"x":-1,"z":-0.00017,"jump":false}],[1,{"x":-1,"z":-0.0001,"jump":false}],[1,{"x":-1,"z":-0.00007,"jump":false}],[1,{"x":-1,"z":-0.00005,"jump":false}],[1,{"x":-1,"z":-0.00004,"jump":false}],[1,{"x":-1,"z":-0.00003,"jump":false}],[1,{"x":-1,"z":-0.00002,"jump":false}],[1,{"x":-1,"z":-0.00002,"jump":false}],[1,{"x":-1,"z":-0.00002,"jump":false}],[1,{"x":-1,"z":-0.00001,"jump":false}],[1,{"x":-1,"z":-0.00001,"jump":false}],[102,{"x":0,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}]],
+[[25,{"x":0,"z":-1,"jump":false}],[1,{"x":0.90317,"z":0.42928,"jump":false}],[1,{"x":0.89609,"z":0.44388,"jump":false}],[1,{"x":0.88938,"z":0.45716,"jump":false}],[1,{"x":0.88304,"z":0.46929,"jump":false}],[1,{"x":0.87704,"z":0.48042,"jump":false}],[1,{"x":0.87135,"z":0.49066,"jump":false}],[1,{"x":0.86595,"z":0.50013,"jump":false}],[1,{"x":0.86152,"z":0.50773,"jump":false}],[1,{"x":0.8582,"z":0.51331,"jump":false}],[1,{"x":0.85608,"z":0.51684,"jump":false}],[2,{"x":0.85525,"z":0.51822,"jump":false}],[2,{"x":0.85525,"z":0.51822,"jump":false}],[3,{"x":0.85525,"z":0.51822,"jump":false}],[1,{"x":0.85525,"z":0.51822,"jump":false}],[1,{"x":0.85525,"z":0.51822,"jump":false}],[1,{"x":0.85525,"z":0.51822,"jump":false}],[2,{"x":0.85525,"z":0.51822,"jump":false}],[1,{"x":0.85525,"z":0.51822,"jump":false}],[3,{"x":0.85525,"z":0.51822,"jump":false}],[1,{"x":0.85525,"z":0.51822,"jump":false}],[1,{"x":0.85525,"z":0.51822,"jump":false}],[4,{"x":0.85525,"z":0.51822,"jump":false}],[2,{"x":0.85525,"z":0.51822,"jump":false}],[1,{"x":0.85525,"z":0.51822,"jump":false}],[1,{"x":0.85525,"z":0.51822,"jump":false}],[1,{"x":0.85525,"z":0.51822,"jump":false}],[1,{"x":0.85525,"z":0.51822,"jump":false}],[1,{"x":0.85525,"z":0.51822,"jump":false}],[1,{"x":0.85525,"z":0.51822,"jump":false}],[2,{"x":0.85525,"z":0.51822,"jump":false}],[1,{"x":0.85525,"z":0.51822,"jump":false}],[1,{"x":0.85525,"z":0.51822,"jump":false}],[1,{"x":0.85525,"z":0.51822,"jump":false}],[1,{"x":0.85525,"z":0.51822,"jump":false}],[1,{"x":0.85525,"z":0.51822,"jump":false}],[1,{"x":0.85525,"z":0.51822,"jump":false}],[1,{"x":0.85525,"z":0.51822,"jump":false}],[1,{"x":0.85525,"z":0.51822,"jump":false}],[1,{"x":0.85525,"z":0.51822,"jump":false}],[1,{"x":0.85525,"z":0.51822,"jump":false}],[1,{"x":0.85525,"z":0.51822,"jump":false}],[1,{"x":0.85525,"z":0.51822,"jump":false}],[1,{"x":0.85525,"z":0.51822,"jump":true}],[1,{"x":0.99983,"z":0.01825,"jump":true}],[1,{"x":0.99996,"z":0.00852,"jump":true}],[1,{"x":1,"z":0.00002,"jump":true}],[1,{"x":0.99997,"z":-0.0072,"jump":true}],[1,{"x":0.99992,"z":-0.01302,"jump":true}],[1,{"x":0.99985,"z":-0.01736,"jump":true}],[1,{"x":0.9998,"z":-0.02009,"jump":true}],[1,{"x":0.99978,"z":-0.02109,"jump":true}],[1,{"x":0.99978,"z":-0.02109,"jump":true}],[1,{"x":0.99978,"z":-0.02109,"jump":true}],[1,{"x":0.99978,"z":-0.02109,"jump":true}],[2,{"x":0.99978,"z":-0.02109,"jump":true}],[2,{"x":0.99978,"z":-0.02109,"jump":true}],[3,{"x":0.99978,"z":-0.02109,"jump":true}],[3,{"x":0.99978,"z":-0.02109,"jump":true}],[1,{"x":0.99978,"z":-0.02109,"jump":true}],[2,{"x":0.99978,"z":-0.02109,"jump":true}],[1,{"x":0.99978,"z":-0.02109,"jump":true}],[1,{"x":0.99978,"z":-0.02109,"jump":true}],[1,{"x":0.99978,"z":-0.02109,"jump":true}],[1,{"x":0.99978,"z":-0.02109,"jump":true}],[1,{"x":0.99978,"z":-0.02109,"jump":true}],[1,{"x":0.99978,"z":-0.02109,"jump":true}],[1,{"x":0.99978,"z":-0.02109,"jump":false}],[1,{"x":0.99978,"z":-0.02109,"jump":false}],[1,{"x":0.99978,"z":-0.02109,"jump":false}],[1,{"x":0.99978,"z":-0.02109,"jump":false}],[1,{"x":0.99978,"z":-0.02109,"jump":false}],[1,{"x":0.99978,"z":-0.02109,"jump":false}],[1,{"x":0.99978,"z":-0.02109,"jump":false}],[1,{"x":0.99978,"z":-0.02109,"jump":false}],[1,{"x":0.99978,"z":-0.02109,"jump":false}],[1,{"x":0.99978,"z":-0.02109,"jump":false}],[1,{"x":0.99978,"z":-0.02109,"jump":false}],[1,{"x":0.99978,"z":-0.02109,"jump":false}],[1,{"x":0.99978,"z":-0.02109,"jump":false}],[1,{"x":0.99978,"z":-0.02109,"jump":false}],[1,{"x":0.99978,"z":-0.02109,"jump":false}],[1,{"x":0.99978,"z":-0.02109,"jump":false}],[1,{"x":-0.99978,"z":0.02109,"jump":false}],[48,{"x":0,"z":0,"jump":false}],[1,{"x":1,"z":-0.00011,"jump":false}],[1,{"x":1,"z":-0.00011,"jump":false}],[1,{"x":1,"z":-0.00011,"jump":false}],[1,{"x":1,"z":-0.00011,"jump":false}],[1,{"x":1,"z":-0.0001,"jump":false}],[1,{"x":1,"z":-0.0001,"jump":false}],[1,{"x":1,"z":-0.0001,"jump":false}],[1,{"x":1,"z":-0.0001,"jump":false}],[1,{"x":1,"z":-0.0001,"jump":false}],[1,{"x":1,"z":-0.0001,"jump":false}],[1,{"x":1,"z":-0.0001,"jump":false}],[1,{"x":1,"z":-0.0001,"jump":false}],[1,{"x":1,"z":-0.0001,"jump":false}],[1,{"x":1,"z":-0.0001,"jump":false}],[1,{"x":1,"z":-0.0001,"jump":false}],[1,{"x":1,"z":-0.0001,"jump":false}],[1,{"x":1,"z":-0.0001,"jump":false}],[1,{"x":1,"z":-0.0001,"jump":false}],[1,{"x":1,"z":-0.0001,"jump":false}],[1,{"x":1,"z":-0.0001,"jump":false}],[1,{"x":1,"z":-0.0001,"jump":false}],[1,{"x":1,"z":-0.0001,"jump":false}],[1,{"x":1,"z":-0.0001,"jump":false}],[1,{"x":1,"z":-0.0001,"jump":false}],[1,{"x":1,"z":-0.0001,"jump":false}],[1,{"x":1,"z":-0.0001,"jump":false}],[1,{"x":1,"z":-0.0001,"jump":false}],[1,{"x":1,"z":-0.0001,"jump":false}],[1,{"x":1,"z":-0.0001,"jump":false}],[1,{"x":1,"z":-0.0001,"jump":false}],[1,{"x":1,"z":-0.0001,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[2,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[2,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":-0.36601,"z":-0.93061,"jump":false}],[1,{"x":-0.38728,"z":-0.92196,"jump":false}],[1,{"x":-0.40633,"z":-0.91373,"jump":false}],[1,{"x":-0.4235,"z":-0.9059,"jump":false}],[1,{"x":-0.43905,"z":-0.89846,"jump":false}],[1,{"x":-0.4532,"z":-0.89141,"jump":false}],[1,{"x":-0.46616,"z":-0.8847,"jump":false}],[1,{"x":-0.47667,"z":-0.87908,"jump":false}],[1,{"x":-0.4843,"z":-0.8749,"jump":false}],[1,{"x":-0.48892,"z":-0.87233,"jump":false}],[1,{"x":-0.49036,"z":-0.87152,"jump":false}],[1,{"x":-0.49036,"z":-0.87152,"jump":false}],[1,{"x":-0.49036,"z":-0.87152,"jump":false}],[1,{"x":-0.49036,"z":-0.87152,"jump":false}],[1,{"x":-0.49036,"z":-0.87152,"jump":false}],[1,{"x":-0.49036,"z":-0.87152,"jump":false}],[1,{"x":-0.49036,"z":-0.87152,"jump":false}],[1,{"x":-0.49036,"z":-0.87152,"jump":false}],[1,{"x":-0.49036,"z":-0.87152,"jump":false}],[1,{"x":-0.49036,"z":-0.87152,"jump":false}],[1,{"x":-0.49036,"z":-0.87152,"jump":false}],[1,{"x":-0.49036,"z":-0.87152,"jump":false}],[1,{"x":-0.49036,"z":-0.87152,"jump":false}],[1,{"x":-0.49036,"z":-0.87152,"jump":false}],[1,{"x":-0.49036,"z":-0.87152,"jump":false}],[1,{"x":-0.49036,"z":-0.87152,"jump":false}],[1,{"x":-0.49036,"z":-0.87152,"jump":false}],[1,{"x":-0.49036,"z":-0.87152,"jump":false}],[1,{"x":-0.49036,"z":-0.87152,"jump":false}],[1,{"x":-0.49036,"z":-0.87152,"jump":false}],[1,{"x":-0.49036,"z":-0.87152,"jump":false}],[1,{"x":-0.49036,"z":-0.87152,"jump":false}],[1,{"x":-0.49036,"z":-0.87152,"jump":false}],[1,{"x":-0.49036,"z":-0.87152,"jump":false}],[1,{"x":-0.49036,"z":-0.87152,"jump":false}],[1,{"x":-0.49036,"z":-0.87152,"jump":false}],[1,{"x":-0.49036,"z":-0.87152,"jump":false}],[1,{"x":-0.49036,"z":-0.87152,"jump":false}],[1,{"x":0.84846,"z":0.52926,"jump":false}],[1,{"x":0.84306,"z":0.53782,"jump":false}],[1,{"x":0.83827,"z":0.54526,"jump":false}],[1,{"x":0.83403,"z":0.55172,"jump":false}],[1,{"x":0.83029,"z":0.55733,"jump":false}],[1,{"x":0.82702,"z":0.56217,"jump":false}],[1,{"x":0.82418,"z":0.56632,"jump":false}],[1,{"x":0.82176,"z":0.56983,"jump":false}],[1,{"x":0.81975,"z":0.57272,"jump":false}],[1,{"x":0.81814,"z":0.57502,"jump":false}],[1,{"x":0.81793,"z":0.57532,"jump":false}],[1,{"x":0.81793,"z":0.57532,"jump":false}],[2,{"x":0.81793,"z":0.57532,"jump":false}],[2,{"x":0.81793,"z":0.57532,"jump":false}],[1,{"x":0.81793,"z":0.57532,"jump":false}],[2,{"x":0.81793,"z":0.57532,"jump":false}],[1,{"x":0.81793,"z":0.57532,"jump":false}],[1,{"x":0.81793,"z":0.57532,"jump":false}],[1,{"x":0.81793,"z":0.57532,"jump":false}],[1,{"x":0.81793,"z":0.57532,"jump":false}],[1,{"x":0.81793,"z":0.57532,"jump":false}],[1,{"x":0.81793,"z":0.57532,"jump":false}],[1,{"x":0.81793,"z":0.57532,"jump":false}],[1,{"x":0.81793,"z":0.57532,"jump":false}],[1,{"x":0.81793,"z":0.57532,"jump":false}],[1,{"x":0.81793,"z":0.57532,"jump":false}],[1,{"x":0.81793,"z":0.57532,"jump":false}],[1,{"x":0.81793,"z":0.57532,"jump":false}],[1,{"x":0.81793,"z":0.57532,"jump":false}],[1,{"x":0.81793,"z":0.57532,"jump":false}],[1,{"x":0.81793,"z":0.57532,"jump":false}],[1,{"x":0.81793,"z":0.57532,"jump":false}],[1,{"x":0.81793,"z":0.57532,"jump":false}],[1,{"x":0.81793,"z":0.57532,"jump":false}],[1,{"x":0.81793,"z":0.57532,"jump":false}],[1,{"x":0.81793,"z":0.57532,"jump":false}],[1,{"x":0.81793,"z":0.57532,"jump":false}],[1,{"x":0.81793,"z":0.57532,"jump":false}],[1,{"x":0.81793,"z":0.57532,"jump":false}],[1,{"x":0.81793,"z":0.57532,"jump":false}],[1,{"x":0.81793,"z":0.57532,"jump":false}],[1,{"x":0.81793,"z":0.57532,"jump":false}],[1,{"x":0.81793,"z":0.57532,"jump":false}],[1,{"x":0.81793,"z":0.57532,"jump":false}],[23,{"x":0,"z":0,"jump":false}],[1,{"x":0.99934,"z":0.03632,"jump":true}],[1,{"x":0.99936,"z":0.03567,"jump":true}],[1,{"x":0.99938,"z":0.03511,"jump":true}],[1,{"x":0.9994,"z":0.03463,"jump":true}],[1,{"x":0.99941,"z":0.03424,"jump":true}],[1,{"x":0.99942,"z":0.03392,"jump":true}],[1,{"x":0.99943,"z":0.03368,"jump":true}],[1,{"x":0.99944,"z":0.03353,"jump":true}],[1,{"x":0.99944,"z":0.03348,"jump":true}],[1,{"x":0.99944,"z":0.03352,"jump":true}],[1,{"x":0.99943,"z":0.03366,"jump":true}],[1,{"x":0.99942,"z":0.03393,"jump":false}],[1,{"x":0.99941,"z":0.03434,"jump":false}],[1,{"x":0.99939,"z":0.03492,"jump":false}],[1,{"x":0.99937,"z":0.03554,"jump":false}],[1,{"x":0.99934,"z":0.03621,"jump":false}],[1,{"x":0.99932,"z":0.03693,"jump":false}],[1,{"x":0.99929,"z":0.03774,"jump":false}],[1,{"x":0.99925,"z":0.03863,"jump":false}],[1,{"x":0.99921,"z":0.03964,"jump":false}],[1,{"x":0.99917,"z":0.04079,"jump":false}],[1,{"x":0.99911,"z":0.04215,"jump":false}],[1,{"x":0.99904,"z":0.04381,"jump":false}],[1,{"x":0.99895,"z":0.04592,"jump":false}],[1,{"x":0.99881,"z":0.04885,"jump":false}],[1,{"x":0.99856,"z":0.05358,"jump":false}],[1,{"x":0.99788,"z":0.0651,"jump":false}],[1,{"x":-0.99981,"z":-0.01932,"jump":false}],[1,{"x":-1,"z":0.00079,"jump":false}],[1,{"x":-1,"z":0.00012,"jump":false}],[1,{"x":-1,"z":0.00005,"jump":false}],[1,{"x":-1,"z":0.00003,"jump":false}],[1,{"x":-1,"z":0.00002,"jump":false}],[1,{"x":-1,"z":0.00001,"jump":false}],[1,{"x":-1,"z":0.00001,"jump":false}],[1,{"x":-1,"z":0.00001,"jump":false}],[1,{"x":-1,"z":0.00001,"jump":false}],[1,{"x":-1,"z":0.00001,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[167,{"x":0,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":true}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-1,"z":0,"jump":false}],[1,{"x":-0.25417,"z":-0.96716,"jump":false}],[1,{"x":-0.22544,"z":-0.97426,"jump":false}],[1,{"x":-0.20524,"z":-0.97871,"jump":false}],[1,{"x":-0.19393,"z":-0.98102,"jump":false}],[1,{"x":-0.18906,"z":-0.98197,"jump":false}],[1,{"x":-0.1858,"z":-0.98259,"jump":false}],[1,{"x":-0.18421,"z":-0.98289,"jump":false}],[1,{"x":-0.18421,"z":-0.98289,"jump":false}],[1,{"x":-0.18421,"z":-0.98289,"jump":false}],[1,{"x":-0.18421,"z":-0.98289,"jump":false}],[1,{"x":-0.18421,"z":-0.98289,"jump":false}],[1,{"x":-0.18421,"z":-0.98289,"jump":false}],[1,{"x":-0.18421,"z":-0.98289,"jump":false}],[1,{"x":-0.18421,"z":-0.98289,"jump":false}],[1,{"x":-0.18421,"z":-0.98289,"jump":false}],[1,{"x":-0.18421,"z":-0.98289,"jump":false}],[1,{"x":-0.18421,"z":-0.98289,"jump":false}],[1,{"x":0.46021,"z":-0.88781,"jump":false}],[1,{"x":0.484,"z":-0.87507,"jump":false}],[1,{"x":0.50255,"z":-0.86455,"jump":false}],[1,{"x":0.51551,"z":-0.85689,"jump":false}],[1,{"x":0.52227,"z":-0.85278,"jump":false}],[1,{"x":0.52227,"z":-0.85278,"jump":false}],[1,{"x":0.52227,"z":-0.85278,"jump":false}],[1,{"x":0.52227,"z":-0.85278,"jump":false}],[1,{"x":0.52227,"z":-0.85278,"jump":false}],[1,{"x":0.52227,"z":-0.85278,"jump":false}],[1,{"x":0.52227,"z":-0.85278,"jump":false}],[1,{"x":0.52227,"z":-0.85278,"jump":false}],[1,{"x":0.52227,"z":-0.85278,"jump":false}],[1,{"x":0.52227,"z":-0.85278,"jump":false}],[1,{"x":0.52227,"z":-0.85278,"jump":false}],[1,{"x":0.3398,"z":-0.9405,"jump":false}],[1,{"x":0.32957,"z":-0.94413,"jump":false}],[1,{"x":0.32957,"z":-0.94413,"jump":true}],[1,{"x":0.01547,"z":-0.99988,"jump":true}],[1,{"x":0.00725,"z":-0.99997,"jump":true}],[1,{"x":0.00095,"z":-1,"jump":true}],[1,{"x":-0.00321,"z":-0.99999,"jump":true}],[1,{"x":-0.00499,"z":-0.99999,"jump":true}],[1,{"x":-0.00499,"z":-0.99999,"jump":true}],[1,{"x":-0.00499,"z":-0.99999,"jump":true}],[1,{"x":-0.00499,"z":-0.99999,"jump":true}],[1,{"x":-0.00499,"z":-0.99999,"jump":true}],[1,{"x":-0.00499,"z":-0.99999,"jump":true}],[1,{"x":-0.00499,"z":-0.99999,"jump":true}],[1,{"x":-0.00499,"z":-0.99999,"jump":true}],[1,{"x":-0.00499,"z":-0.99999,"jump":true}],[1,{"x":-0.00499,"z":-0.99999,"jump":true}],[1,{"x":-0.00499,"z":-0.99999,"jump":true}],[1,{"x":-0.00499,"z":-0.99999,"jump":true}],[1,{"x":-0.00499,"z":-0.99999,"jump":true}],[1,{"x":-0.00499,"z":-0.99999,"jump":true}],[1,{"x":-0.00499,"z":-0.99999,"jump":true}],[1,{"x":-0.00499,"z":-0.99999,"jump":true}],[1,{"x":-0.00499,"z":-0.99999,"jump":false}],[1,{"x":-0.00499,"z":-0.99999,"jump":false}],[1,{"x":-0.00499,"z":-0.99999,"jump":false}],[1,{"x":-0.00499,"z":-0.99999,"jump":false}],[1,{"x":-0.00499,"z":-0.99999,"jump":false}],[1,{"x":-0.00499,"z":-0.99999,"jump":false}],[1,{"x":-0.00499,"z":-0.99999,"jump":false}],[1,{"x":-0.00499,"z":-0.99999,"jump":false}],[1,{"x":-0.00499,"z":-0.99999,"jump":false}],[1,{"x":-0.00499,"z":-0.99999,"jump":false}],[1,{"x":-0.00499,"z":-0.99999,"jump":false}],[1,{"x":0.00499,"z":0.99999,"jump":false}],[1,{"x":-0.00172,"z":1,"jump":false}],[1,{"x":-0.00033,"z":1,"jump":false}],[1,{"x":-0.00014,"z":1,"jump":false}],[1,{"x":-0.00007,"z":1,"jump":false}],[1,{"x":-0.00005,"z":1,"jump":false}],[1,{"x":-0.00003,"z":1,"jump":false}],[1,{"x":-0.00002,"z":1,"jump":false}],[1,{"x":-0.00002,"z":1,"jump":false}],[1,{"x":-0.00001,"z":1,"jump":false}],[1,{"x":-0.00001,"z":1,"jump":false}],[1,{"x":-0.00001,"z":1,"jump":false}],[1,{"x":-0.00001,"z":1,"jump":false}],[1,{"x":-0.00001,"z":1,"jump":false}],[1,{"x":-0.00001,"z":1,"jump":false}],[1,{"x":-0.00002,"z":1,"jump":true}],[1,{"x":0,"z":-1,"jump":true}],[1,{"x":0,"z":-1,"jump":true}],[1,{"x":0,"z":-1,"jump":true}],[1,{"x":0,"z":-1,"jump":true}],[1,{"x":0,"z":-1,"jump":true}],[1,{"x":0,"z":-1,"jump":true}],[1,{"x":0,"z":-1,"jump":true}],[1,{"x":0,"z":-1,"jump":true}],[1,{"x":0,"z":-1,"jump":true}],[1,{"x":0,"z":-1,"jump":true}],[1,{"x":0,"z":-1,"jump":true}],[1,{"x":0,"z":-1,"jump":true}],[1,{"x":0,"z":-1,"jump":true}],[1,{"x":0,"z":-1,"jump":true}],[1,{"x":0,"z":-1,"jump":true}],[1,{"x":0,"z":-1,"jump":true}],[1,{"x":0,"z":-1,"jump":true}],[1,{"x":0,"z":-1,"jump":true}],[1,{"x":0,"z":-1,"jump":true}],[1,{"x":0,"z":-1,"jump":true}],[1,{"x":0,"z":-1,"jump":false}],[1,{"x":0,"z":-1,"jump":false}],[1,{"x":0,"z":-1,"jump":false}],[1,{"x":0,"z":-1,"jump":false}],[1,{"x":0,"z":-1,"jump":false}],[1,{"x":0,"z":-1,"jump":false}],[1,{"x":0,"z":-1,"jump":false}],[1,{"x":0,"z":-1,"jump":false}],[1,{"x":0,"z":-1,"jump":false}],[1,{"x":0,"z":-1,"jump":false}],[1,{"x":0,"z":-1,"jump":false}],[1,{"x":0,"z":-1,"jump":false}],[1,{"x":0,"z":-1,"jump":false}],[1,{"x":0,"z":-1,"jump":false}],[1,{"x":0,"z":-1,"jump":false}],[1,{"x":0,"z":-1,"jump":false}],[1,{"x":0,"z":-1,"jump":false}],[1,{"x":0,"z":-1,"jump":false}],[1,{"x":0,"z":1,"jump":false}],[1,{"x":0,"z":1,"jump":false}],[1,{"x":0,"z":1,"jump":false}],[1,{"x":0,"z":1,"jump":false}],[1,{"x":0,"z":1,"jump":false}],[1,{"x":0,"z":1,"jump":false}],[1,{"x":0,"z":1,"jump":false}],[1,{"x":0,"z":1,"jump":false}],[1,{"x":0,"z":1,"jump":true}],[1,{"x":-0.15208,"z":-0.98837,"jump":true}],[1,{"x":-0.1515,"z":-0.98846,"jump":true}],[1,{"x":-0.14875,"z":-0.98888,"jump":true}],[1,{"x":-0.14607,"z":-0.98927,"jump":true}],[1,{"x":-0.14377,"z":-0.98961,"jump":true}],[1,{"x":-0.14184,"z":-0.98989,"jump":true}],[1,{"x":-0.14029,"z":-0.99011,"jump":true}],[1,{"x":-0.13911,"z":-0.99028,"jump":true}],[1,{"x":-0.13832,"z":-0.99039,"jump":true}],[1,{"x":-0.13794,"z":-0.99044,"jump":true}],[1,{"x":-0.13794,"z":-0.99044,"jump":true}],[1,{"x":-0.13794,"z":-0.99044,"jump":true}],[1,{"x":-0.13794,"z":-0.99044,"jump":true}],[1,{"x":-0.13794,"z":-0.99044,"jump":true}],[1,{"x":-0.13794,"z":-0.99044,"jump":true}],[1,{"x":-0.13794,"z":-0.99044,"jump":true}],[1,{"x":-0.13794,"z":-0.99044,"jump":true}],[1,{"x":-0.13794,"z":-0.99044,"jump":true}],[1,{"x":-0.13794,"z":-0.99044,"jump":true}],[1,{"x":-0.13794,"z":-0.99044,"jump":true}],[1,{"x":-0.13794,"z":-0.99044,"jump":true}],[1,{"x":-0.13794,"z":-0.99044,"jump":true}],[1,{"x":-0.13794,"z":-0.99044,"jump":true}],[1,{"x":-0.13794,"z":-0.99044,"jump":true}],[1,{"x":-0.13794,"z":-0.99044,"jump":false}],[1,{"x":-0.13794,"z":-0.99044,"jump":false}],[1,{"x":-0.13794,"z":-0.99044,"jump":false}],[1,{"x":-0.13794,"z":-0.99044,"jump":false}],[1,{"x":-0.13794,"z":-0.99044,"jump":false}],[1,{"x":-0.13794,"z":-0.99044,"jump":false}],[1,{"x":-0.13794,"z":-0.99044,"jump":false}],[1,{"x":-0.13794,"z":-0.99044,"jump":false}],[1,{"x":0.13794,"z":0.99044,"jump":false}],[1,{"x":0.10108,"z":0.99488,"jump":false}],[1,{"x":0.06476,"z":0.9979,"jump":false}],[1,{"x":0.02952,"z":0.99956,"jump":false}],[1,{"x":0.01682,"z":0.99986,"jump":false}],[1,{"x":0.01084,"z":0.99994,"jump":false}],[1,{"x":0.00756,"z":0.99997,"jump":false}],[1,{"x":0.00556,"z":0.99998,"jump":false}],[1,{"x":0.00426,"z":0.99999,"jump":false}],[1,{"x":-0.93647,"z":0.35076,"jump":false}],[1,{"x":-0.93176,"z":0.36308,"jump":false}],[1,{"x":-0.9285,"z":0.37134,"jump":false}],[1,{"x":-0.92674,"z":0.37569,"jump":false}],[1,{"x":-0.92662,"z":0.376,"jump":false}],[1,{"x":-0.9283,"z":0.37182,"jump":false}],[1,{"x":-0.92899,"z":0.37011,"jump":false}],[1,{"x":-0.92899,"z":0.37011,"jump":false}],[1,{"x":-0.92899,"z":0.37011,"jump":false}],[1,{"x":-0.92899,"z":0.37011,"jump":false}],[1,{"x":-0.92899,"z":0.37011,"jump":false}],[1,{"x":-0.92899,"z":0.37011,"jump":false}],[1,{"x":-0.92899,"z":0.37011,"jump":false}],[1,{"x":-0.92899,"z":0.37011,"jump":false}],[1,{"x":-0.92899,"z":0.37011,"jump":false}],[1,{"x":-0.92899,"z":0.37011,"jump":false}],[1,{"x":-0.92899,"z":0.37011,"jump":false}],[1,{"x":0.99994,"z":-0.0113,"jump":false}],[1,{"x":0.99964,"z":-0.02689,"jump":false}],[1,{"x":0.9995,"z":-0.03147,"jump":false}],[1,{"x":0.9996,"z":-0.02835,"jump":false}],[1,{"x":0.99967,"z":-0.02587,"jump":false}],[1,{"x":0.99971,"z":-0.02387,"jump":false}],[1,{"x":0.99975,"z":-0.02225,"jump":false}],[1,{"x":0.99978,"z":-0.02094,"jump":false}],[1,{"x":0.9998,"z":-0.01988,"jump":false}],[1,{"x":0.99982,"z":-0.01904,"jump":false}],[1,{"x":0.99983,"z":-0.01839,"jump":false}],[1,{"x":0.99984,"z":-0.01792,"jump":false}],[1,{"x":0.99984,"z":-0.01763,"jump":false}],[1,{"x":0.99985,"z":-0.01752,"jump":false}],[1,{"x":0.99985,"z":-0.01752,"jump":false}],[1,{"x":0.99985,"z":-0.01752,"jump":false}],[1,{"x":0.99985,"z":-0.01752,"jump":false}],[1,{"x":0.99985,"z":-0.01752,"jump":false}],[1,{"x":0.99985,"z":-0.01752,"jump":false}],[1,{"x":0.99985,"z":-0.01752,"jump":false}],[1,{"x":0.99985,"z":-0.01752,"jump":false}],[1,{"x":0.99985,"z":-0.01752,"jump":false}],[1,{"x":0.99985,"z":-0.01752,"jump":false}],[1,{"x":0,"z":0,"jump":false}],[1,{"x":0.07251,"z":-0.99737,"jump":true}],[1,{"x":0.0368,"z":-0.99932,"jump":true}],[1,{"x":0.00409,"z":-0.99999,"jump":true}],[1,{"x":-0.02573,"z":-0.99967,"jump":true}],[1,{"x":-0.0528,"z":-0.9986,"jump":true}],[1,{"x":-0.07726,"z":-0.99701,"jump":true}],[1,{"x":-0.0992,"z":-0.99507,"jump":false}],[1,{"x":-0.1187,"z":-0.99293,"jump":false}],[1,{"x":-0.13579,"z":-0.99074,"jump":false}],[1,{"x":-0.15046,"z":-0.98862,"jump":false}],[1,{"x":-0.16263,"z":-0.98669,"jump":false}],[1,{"x":-0.17212,"z":-0.98508,"jump":false}],[1,{"x":-0.17861,"z":-0.98392,"jump":false}],[1,{"x":-0.18136,"z":-0.98342,"jump":false}],[1,{"x":-0.18136,"z":-0.98342,"jump":false}],[1,{"x":-0.18136,"z":-0.98342,"jump":false}],[1,{"x":-0.18136,"z":-0.98342,"jump":false}],[1,{"x":-0.18136,"z":-0.98342,"jump":false}],[1,{"x":-0.18136,"z":-0.98342,"jump":false}],[1,{"x":-0.18136,"z":-0.98342,"jump":false}],[1,{"x":-0.18136,"z":-0.98342,"jump":false}],[1,{"x":-0.18136,"z":-0.98342,"jump":false}],[1,{"x":-0.18136,"z":-0.98342,"jump":false}],[1,{"x":-0.18136,"z":-0.98342,"jump":false}],[1,{"x":-0.18136,"z":-0.98342,"jump":false}],[1,{"x":-0.18136,"z":-0.98342,"jump":false}],[1,{"x":0.18136,"z":0.98342,"jump":false}],[1,{"x":0.14001,"z":0.99015,"jump":false}],[1,{"x":0.10422,"z":0.99455,"jump":false}],[1,{"x":0.06634,"z":0.9978,"jump":false}],[1,{"x":0.03568,"z":0.99936,"jump":false}],[1,{"x":0.02216,"z":0.99975,"jump":false}],[10,{"x":0,"z":0,"jump":false}],[1,{"x":-0.96218,"z":-0.27241,"jump":false}],[1,{"x":-0.96252,"z":-0.27122,"jump":false}],[1,{"x":-0.96319,"z":-0.26883,"jump":false}],[1,{"x":-0.9642,"z":-0.26519,"jump":false}],[1,{"x":-0.9654,"z":-0.26076,"jump":false}],[1,{"x":-0.96646,"z":-0.2568,"jump":false}],[1,{"x":-0.96739,"z":-0.25331,"jump":false}],[1,{"x":-0.96818,"z":-0.25027,"jump":false}],[1,{"x":-0.96884,"z":-0.24768,"jump":false}],[1,{"x":-0.96939,"z":-0.24553,"jump":false}],[1,{"x":-0.96982,"z":-0.24382,"jump":false}],[1,{"x":-0.97013,"z":-0.24257,"jump":false}],[1,{"x":-0.97033,"z":-0.24179,"jump":false}],[1,{"x":-0.9704,"z":-0.24149,"jump":false}],[1,{"x":-0.9704,"z":-0.24149,"jump":false}],[1,{"x":-0.9704,"z":-0.24149,"jump":false}],[1,{"x":-0.9704,"z":-0.24149,"jump":false}],[1,{"x":-0.9704,"z":-0.24149,"jump":false}],[1,{"x":-0.9704,"z":-0.24149,"jump":false}],[1,{"x":-0.9704,"z":-0.24149,"jump":false}],[1,{"x":-0.9704,"z":-0.24149,"jump":false}],[1,{"x":-0.9704,"z":-0.24149,"jump":false}],[1,{"x":-0.9704,"z":-0.24149,"jump":false}],[1,{"x":-0.9704,"z":-0.24149,"jump":false}],[1,{"x":-0.9704,"z":-0.24149,"jump":false}],[1,{"x":-0.9704,"z":-0.24149,"jump":false}],[1,{"x":-0.9704,"z":-0.24149,"jump":false}],[1,{"x":-0.9704,"z":-0.24149,"jump":false}],[1,{"x":-0.9704,"z":-0.24149,"jump":false}],[1,{"x":-0.9704,"z":-0.24149,"jump":false}],[1,{"x":-0.9704,"z":-0.24149,"jump":false}],[1,{"x":-0.9704,"z":-0.24149,"jump":false}],[1,{"x":-0.9704,"z":-0.24149,"jump":false}],[1,{"x":-0.9704,"z":-0.24149,"jump":false}],[1,{"x":-0.9704,"z":-0.24149,"jump":false}],[1,{"x":-0.9704,"z":-0.24149,"jump":false}],[1,{"x":-0.9704,"z":-0.24149,"jump":false}],[1,{"x":-0.9704,"z":-0.24149,"jump":false}],[1,{"x":-0.9704,"z":-0.24149,"jump":false}],[1,{"x":-0.9704,"z":-0.24149,"jump":false}],[1,{"x":-0.9704,"z":-0.24149,"jump":false}],[1,{"x":-0.9704,"z":-0.24149,"jump":false}],[1,{"x":-0.9704,"z":-0.24149,"jump":false}],[1,{"x":-0.9704,"z":-0.24149,"jump":false}],[1,{"x":-0.9704,"z":-0.24149,"jump":false}],[1,{"x":-0.9704,"z":-0.24149,"jump":false}],[1,{"x":0.9704,"z":0.24149,"jump":false}],[1,{"x":0.98228,"z":0.1874,"jump":false}],[1,{"x":0.98791,"z":0.15505,"jump":false}],[1,{"x":0.99282,"z":0.11961,"jump":false}],[1,{"x":0.99675,"z":0.08051,"jump":false}],[1,{"x":0.99892,"z":0.04655,"jump":false}],[1,{"x":0.99955,"z":0.03007,"jump":false}],[1,{"x":0.99978,"z":0.0209,"jump":false}],[1,{"x":0.99988,"z":0.0153,"jump":false}],[1,{"x":0.99993,"z":0.01164,"jump":false}],[1,{"x":0.99996,"z":0.00912,"jump":false}],[1,{"x":0.99997,"z":0.00731,"jump":false}],[1,{"x":0.99998,"z":0.00598,"jump":false}],[1,{"x":0.99999,"z":0.00496,"jump":false}],[1,{"x":-0.93165,"z":-0.36337,"jump":false}],[1,{"x":-0.93358,"z":-0.35837,"jump":false}],[1,{"x":-0.93736,"z":-0.34838,"jump":false}],[1,{"x":-0.94151,"z":-0.33697,"jump":false}],[1,{"x":-0.94454,"z":-0.32841,"jump":false}],[1,{"x":-0.94651,"z":-0.32268,"jump":false}],[1,{"x":-0.94744,"z":-0.31992,"jump":false}],[1,{"x":-0.94744,"z":-0.31992,"jump":false}],[1,{"x":-0.94744,"z":-0.31992,"jump":false}],[1,{"x":-0.94744,"z":-0.31992,"jump":false}],[1,{"x":-0.94744,"z":-0.31992,"jump":false}],[1,{"x":-0.94744,"z":-0.31992,"jump":false}],[1,{"x":-0.94744,"z":-0.31992,"jump":false}],[1,{"x":-0.94744,"z":-0.31992,"jump":false}],[1,{"x":-0.94744,"z":-0.31992,"jump":false}],[1,{"x":-0.94744,"z":-0.31992,"jump":false}],[1,{"x":-0.94744,"z":-0.31992,"jump":false}],[1,{"x":0,"z":0,"jump":false}],[1,{"x":-0.0626,"z":-0.99804,"jump":true}],[1,{"x":-0.03049,"z":-0.99954,"jump":true}],[1,{"x":-0.00088,"z":-1,"jump":true}],[1,{"x":0.0263,"z":-0.99965,"jump":true}],[1,{"x":0.05115,"z":-0.99869,"jump":true}],[1,{"x":0.07373,"z":-0.99728,"jump":true}],[1,{"x":0.09407,"z":-0.99557,"jump":false}],[1,{"x":0.1122,"z":-0.99369,"jump":false}],[1,{"x":0.12807,"z":-0.99177,"jump":false}],[1,{"x":0.14158,"z":-0.98993,"jump":false}],[1,{"x":0.15254,"z":-0.9883,"jump":false}],[1,{"x":0.16005,"z":-0.98711,"jump":false}],[1,{"x":0.16297,"z":-0.98663,"jump":false}],[1,{"x":0.16297,"z":-0.98663,"jump":false}],[1,{"x":0.16297,"z":-0.98663,"jump":false}],[1,{"x":0.16297,"z":-0.98663,"jump":false}],[1,{"x":0.16297,"z":-0.98663,"jump":false}],[1,{"x":0.16297,"z":-0.98663,"jump":false}],[1,{"x":0.16297,"z":-0.98663,"jump":false}],[1,{"x":0.16297,"z":-0.98663,"jump":false}],[1,{"x":0.16297,"z":-0.98663,"jump":false}],[1,{"x":0.16297,"z":-0.98663,"jump":false}],[1,{"x":0.16297,"z":-0.98663,"jump":false}],[1,{"x":0.16297,"z":-0.98663,"jump":false}],[1,{"x":0.16297,"z":-0.98663,"jump":false}],[1,{"x":-0.16297,"z":0.98663,"jump":false}],[1,{"x":-0.1325,"z":0.99118,"jump":false}],[1,{"x":-0.09932,"z":0.99506,"jump":false}],[1,{"x":-0.06309,"z":0.99801,"jump":false}],[1,{"x":-0.03768,"z":0.99929,"jump":false}],[1,{"x":-0.02501,"z":0.99969,"jump":false}],[1,{"x":-0.01779,"z":0.99984,"jump":false}],[10,{"x":0,"z":0,"jump":false}],[1,{"x":-0.97722,"z":-0.21221,"jump":false}],[1,{"x":-0.97746,"z":-0.2111,"jump":false}],[1,{"x":-0.97794,"z":-0.20887,"jump":false}],[1,{"x":-0.97863,"z":-0.20561,"jump":false}],[1,{"x":-0.97925,"z":-0.20267,"jump":false}],[1,{"x":-0.97979,"z":-0.20005,"jump":false}],[1,{"x":-0.98026,"z":-0.19774,"jump":false}],[1,{"x":-0.98066,"z":-0.19572,"jump":false}],[1,{"x":-0.981,"z":-0.19399,"jump":false}],[1,{"x":-0.98129,"z":-0.19255,"jump":false}],[1,{"x":-0.98151,"z":-0.19141,"jump":false}],[1,{"x":-0.98168,"z":-0.19056,"jump":false}],[1,{"x":-0.98178,"z":-0.19001,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":-0.98183,"z":-0.18977,"jump":false}],[1,{"x":0.98183,"z":0.18977,"jump":false}],[1,{"x":0.98852,"z":0.15112,"jump":false}],[1,{"x":0.99323,"z":0.11617,"jump":false}],[1,{"x":0.99687,"z":0.07903,"jump":false}],[1,{"x":0.99906,"z":0.04324,"jump":false}],[1,{"x":-0.94548,"z":-0.32569,"jump":false}],[1,{"x":-0.94251,"z":-0.33419,"jump":false}],[1,{"x":-0.94095,"z":-0.33854,"jump":false}],[1,{"x":-0.94095,"z":-0.33854,"jump":false}],[1,{"x":-0.94095,"z":-0.33854,"jump":false}],[1,{"x":-0.94095,"z":-0.33854,"jump":false}],[1,{"x":-0.94095,"z":-0.33854,"jump":false}],[1,{"x":-0.94095,"z":-0.33854,"jump":false}],[1,{"x":-0.94095,"z":-0.33854,"jump":false}],[1,{"x":-0.94095,"z":-0.33854,"jump":false}],[1,{"x":-0.94095,"z":-0.33854,"jump":false}],[1,{"x":-0.94095,"z":-0.33854,"jump":false}],[1,{"x":-0.94095,"z":-0.33854,"jump":false}],[1,{"x":-0.94095,"z":-0.33854,"jump":false}],[1,{"x":-0.94095,"z":-0.33854,"jump":false}],[1,{"x":-0.94095,"z":-0.33854,"jump":false}],[1,{"x":0,"z":0,"jump":false}],[1,{"x":-0.07,"z":-0.99755,"jump":true}],[1,{"x":-0.03854,"z":-0.99926,"jump":true}],[1,{"x":-0.00955,"z":-0.99995,"jump":true}],[1,{"x":0.01705,"z":-0.99985,"jump":true}],[1,{"x":0.04132,"z":-0.99915,"jump":true}],[1,{"x":0.0633,"z":-0.99799,"jump":true}],[1,{"x":0.08301,"z":-0.99655,"jump":false}],[1,{"x":0.10046,"z":-0.99494,"jump":false}],[1,{"x":0.11556,"z":-0.9933,"jump":false}],[1,{"x":0.12817,"z":-0.99175,"jump":false}],[1,{"x":0.13805,"z":-0.99043,"jump":false}],[1,{"x":0.14407,"z":-0.98957,"jump":false}],[1,{"x":0.14519,"z":-0.9894,"jump":false}],[1,{"x":0.14519,"z":-0.9894,"jump":false}],[1,{"x":0.14519,"z":-0.9894,"jump":false}],[1,{"x":0.14519,"z":-0.9894,"jump":false}],[1,{"x":0.14519,"z":-0.9894,"jump":false}],[1,{"x":0.14519,"z":-0.9894,"jump":false}],[1,{"x":0.14519,"z":-0.9894,"jump":false}],[1,{"x":0.14519,"z":-0.9894,"jump":false}],[1,{"x":0.14519,"z":-0.9894,"jump":false}],[1,{"x":0.14519,"z":-0.9894,"jump":false}],[1,{"x":0.14519,"z":-0.9894,"jump":false}],[1,{"x":0.14519,"z":-0.9894,"jump":false}],[1,{"x":-0.14519,"z":0.9894,"jump":false}],[1,{"x":-0.08846,"z":0.99608,"jump":false}],[1,{"x":-0.05037,"z":0.99873,"jump":false}],[1,{"x":-0.01697,"z":0.99986,"jump":false}],[1,{"x":-0.00841,"z":0.99996,"jump":false}],[1,{"x":-0.00499,"z":0.99999,"jump":false}],[1,{"x":-0.00328,"z":0.99999,"jump":false}],[1,{"x":-0.00232,"z":1,"jump":false}],[10,{"x":0,"z":0,"jump":false}],[1,{"x":-0.98862,"z":0.15043,"jump":false}],[1,{"x":-0.98875,"z":0.14957,"jump":false}],[1,{"x":-0.98901,"z":0.14786,"jump":false}],[1,{"x":-0.98925,"z":0.14621,"jump":false}],[1,{"x":-0.98947,"z":0.14473,"jump":false}],[1,{"x":-0.98966,"z":0.1434,"jump":false}],[1,{"x":-0.98983,"z":0.14223,"jump":false}],[1,{"x":-0.98998,"z":0.1412,"jump":false}],[1,{"x":-0.99011,"z":0.14032,"jump":false}],[1,{"x":-0.99021,"z":0.13959,"jump":false}],[1,{"x":-0.99029,"z":0.13901,"jump":false}],[1,{"x":-0.99035,"z":0.13857,"jump":false}],[1,{"x":-0.99039,"z":0.13829,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}],[1,{"x":-0.99041,"z":0.13815,"jump":false}]]
+];
+/* ---- browser layer: renderer, audio, game loop, hooks ---- */
+/* ============================== RENDERER (WebGL2) ==============================
+   Low-level 3D: math, shaders, shadow mapping, sky, mesh building, draw helpers.
+   Scene assembly / animation lives in game.js. No DOM beyond the canvas passed in. */
+
+/* ---------------- minimal mat4 / vec3 (column-major) ---------------- */
+function sub3(a,b){return [a[0]-b[0],a[1]-b[1],a[2]-b[2]];}
+function cross3(a,b){return [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];}
+function dot3(a,b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];}
+function norm3(a){const l=Math.hypot(a[0],a[1],a[2])||1;return [a[0]/l,a[1]/l,a[2]/l];}
+function lerp(a,b,t){return a+(b-a)*t;}
+function clamp(v,a,b){return v<a?a:(v>b?b:v);}
+function smoothstep(a,b,x){const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t);}
+
+const M4 = {
+  ident: () => new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]),
+  mul(a, b) {
+    const o = new Float32Array(16);
+    for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++)
+      o[c*4+r] = a[r]*b[c*4] + a[4+r]*b[c*4+1] + a[8+r]*b[c*4+2] + a[12+r]*b[c*4+3];
+    return o;
+  },
+  persp(fovy, aspect, n, f) {
+    const t = 1 / Math.tan(fovy / 2), o = new Float32Array(16);
+    o[0] = t / aspect; o[5] = t; o[10] = (f + n) / (n - f); o[11] = -1; o[14] = (2 * f * n) / (n - f);
+    return o;
+  },
+  ortho(l, r, b, t, n, f) {
+    const o = new Float32Array(16);
+    o[0]=2/(r-l); o[5]=2/(t-b); o[10]=-2/(f-n);
+    o[12]=-(r+l)/(r-l); o[13]=-(t+b)/(t-b); o[14]=-(f+n)/(f-n); o[15]=1;
+    return o;
+  },
+  lookAt(e, c, up) {
+    const z = norm3(sub3(e, c));
+    let x = cross3(up, z);
+    if (Math.hypot(x[0],x[1],x[2]) < 1e-6) x = cross3([0,1,0.001], z);
+    x = norm3(x);
+    const y = cross3(z, x);
+    return new Float32Array([
+      x[0],y[0],z[0],0, x[1],y[1],z[1],0, x[2],y[2],z[2],0,
+      -dot3(x,e), -dot3(y,e), -dot3(z,e), 1]);
+  },
+  trans(x,y,z){ const o=M4.ident(); o[12]=x;o[13]=y;o[14]=z; return o; },
+  scale(x,y,z){ const o=M4.ident(); o[0]=x;o[5]=y;o[10]=z; return o; },
+  rotY(a){ const c=Math.cos(a),s=Math.sin(a),o=M4.ident(); o[0]=c;o[2]=-s;o[8]=s;o[10]=c; return o; },
+  rotX(a){ const c=Math.cos(a),s=Math.sin(a),o=M4.ident(); o[5]=c;o[6]=s;o[9]=-s;o[10]=c; return o; },
+  rotZ(a){ const c=Math.cos(a),s=Math.sin(a),o=M4.ident(); o[0]=c;o[1]=s;o[4]=-s;o[5]=c; return o; },
+  compose(tx,ty,tz, ry,rx,rz, sx,sy,sz){
+    let m = M4.trans(tx,ty,tz);
+    if (ry) m = M4.mul(m, M4.rotY(ry));
+    if (rx) m = M4.mul(m, M4.rotX(rx));
+    if (rz) m = M4.mul(m, M4.rotZ(rz));
+    if (sx!==1||sy!==1||sz!==1) m = M4.mul(m, M4.scale(sx,sy,sz));
+    return m;
+  },
+  normalFrom(m){
+    const a=m[0],b=m[1],c=m[2], d=m[4],e=m[5],f=m[6], g=m[8],h=m[9],i=m[10];
+    const A=e*i-f*h, B=f*g-d*i, C=d*h-e*g;
+    let det=a*A+b*B+c*C;
+    if (!det) return new Float32Array([1,0,0,0,1,0,0,0,1]);
+    det=1/det;
+    const o=new Float32Array(9);
+    o[0]=A*det; o[1]=(c*h-b*i)*det; o[2]=(b*f-c*e)*det;
+    o[3]=B*det; o[4]=(a*i-c*g)*det; o[5]=(c*d-a*f)*det;
+    o[6]=C*det; o[7]=(b*g-a*h)*det; o[8]=(a*e-b*d)*det;
+    return o;
+  },
+  xformPoint(m,p){
+    const x=p[0],y=p[1],z=p[2];
+    return [m[0]*x+m[4]*y+m[8]*z+m[12], m[1]*x+m[5]*y+m[9]*z+m[13], m[2]*x+m[6]*y+m[10]*z+m[14],
+            m[3]*x+m[7]*y+m[11]*z+m[15]];
+  },
+  xformDir(m,p){
+    const x=p[0],y=p[1],z=p[2];
+    return [m[0]*x+m[4]*y+m[8]*z, m[1]*x+m[5]*y+m[9]*z, m[2]*x+m[6]*y+m[10]*z];
+  }
+};
+
+/* ---------------- shaders ---------------- */
+const VS_MAIN = `#version 300 es
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec3 aNormal;
+layout(location=2) in vec3 aColor;
+uniform mat4 uProj,uView,uModel,uLightVP;
+uniform mat3 uNormalMat;
+out vec3 vNormal; out vec3 vColor; out vec4 vLightPos; out vec3 vWorld;
+void main(){
+  vec4 wp=uModel*vec4(aPos,1.0);
+  vWorld=wp.xyz;
+  vNormal=uNormalMat*aNormal;
+  vColor=aColor;
+  vLightPos=uLightVP*wp;
+  gl_Position=uProj*uView*wp;
+}`;
+const FS_MAIN = `#version 300 es
+precision highp float;
+in vec3 vNormal; in vec3 vColor; in vec4 vLightPos; in vec3 vWorld;
+uniform sampler2D uShadowMap;
+uniform vec3 uLightDir,uSunColor,uAmbient,uColorMul,uCamPos,uFogColor;
+uniform float uFogNear,uFogFar,uShadowOn,uEmissive;
+out vec4 frag;
+float shadowAt(){
+  vec3 v=vLightPos.xyz/vLightPos.w;
+  vec3 uvw=v*0.5+0.5;
+  if(uvw.x<0.002||uvw.x>0.998||uvw.y<0.002||uvw.y>0.998||uvw.z>1.0) return 1.0;
+  float bias=0.004, sum=0.0;
+  vec2 t=1.0/vec2(textureSize(uShadowMap,0));
+  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+    float d=texture(uShadowMap, uvw.xy+vec2(float(x),float(y))*t*1.3).r;
+    sum += (uvw.z-bias<=d)?1.0:0.0;
+  }
+  return sum/9.0;
+}
+void main(){
+  vec3 N=normalize(vNormal);
+  float diff=max(dot(N,normalize(uLightDir)),0.0);
+  float sh=uShadowOn>0.5?shadowAt():1.0;
+  vec3 col=vColor*uColorMul*(uAmbient+uSunColor*diff*sh);
+  col+=vColor*uColorMul*uEmissive;
+  float dist=length(vWorld-uCamPos);
+  float fog=clamp((dist-uFogNear)/(uFogFar-uFogNear),0.0,1.0);
+  col=mix(col,uFogColor,fog*0.6);
+  frag=vec4(col,1.0);
+}`;
+const VS_SHADOW = `#version 300 es
+layout(location=0) in vec3 aPos;
+uniform mat4 uLightVP,uModel;
+void main(){ gl_Position=uLightVP*uModel*vec4(aPos,1.0); }`;
+const FS_SHADOW = `#version 300 es
+precision highp float; void main(){}`;
+const VS_SKY = `#version 300 es
+out vec2 vP;
+void main(){
+  vec2 p=vec2(float((gl_VertexID<<1)&2), float(gl_VertexID&2));
+  vP=p; gl_Position=vec4(p*2.0-1.0,0.99995,1.0);
+}`;
+const FS_SKY = `#version 300 es
+precision highp float;
+in vec2 vP;
+uniform vec3 uTop,uHorizon,uSun,uCloud;
+uniform vec3 uSunPos; // x,y in [0,1] screen space (aspect corrected in shader)
+uniform float uTime,uAspect;
+out vec4 frag;
+float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);
+  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
+float fbm(vec2 p){float s=0.0,a=0.55;for(int i=0;i<4;i++){s+=a*noise(p);p=p*2.03+11.5;a*=0.5;}return s;}
+void main(){
+  float t=clamp(vP.y*0.5,0.0,1.0);
+  vec3 col=mix(uHorizon,uTop,pow(t,0.75));
+  vec2 sp=(vec2(vP.x*0.5,vP.y*0.5)-uSunPos.xy)*vec2(uAspect,1.0);
+  float sd=length(sp);
+  col+=uSun*smoothstep(0.13,0.045,sd)*1.5;
+  col+=uSun*exp(-sd*3.0)*0.45;
+  col+=uSun*exp(-sd*0.8)*0.14;
+  float cl=fbm(vec2(vP.x*1.3+uTime*0.012, vP.y*2.2-uTime*0.005));
+  cl=smoothstep(0.54,0.80,cl)*smoothstep(0.05,0.30,t)*smoothstep(0.92,0.45,t);
+  col=mix(col,uCloud,cl*0.5);
+  frag=vec4(col,1.0);
+}`;
+const VS_UNLIT = `#version 300 es
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec4 aColor;
+uniform mat4 uProj,uView,uModel;
+out vec4 vColor;
+void main(){ vColor=aColor; gl_Position=uProj*uView*uModel*vec4(aPos,1.0); }`;
+const FS_UNLIT = `#version 300 es
+precision highp float;
+in vec4 vColor;
+uniform vec4 uTint;
+out vec4 frag;
+void main(){ frag=vec4(vColor.rgb*uTint.rgb, vColor.a*uTint.a); }`;
+
+/* ---------------- GL renderer object ---------------- */
+const GLR = {
+  canvas:null, gl:null, progs:{}, meshes:{}, shadow:{}, emptyVao:null, ok:false,
+  init(canvas){
+    this.canvas=canvas;
+    const gl=canvas.getContext("webgl2",{antialias:true, alpha:false, powerPreference:"high-performance"});
+    if(!gl) return false;
+    this.gl=gl;
+    this.progs.main=this.prog(VS_MAIN,FS_MAIN);
+    this.progs.shadow=this.prog(VS_SHADOW,FS_SHADOW);
+    this.progs.sky=this.prog(VS_SKY,FS_SKY);
+    this.progs.unlit=this.prog(VS_UNLIT,FS_UNLIT);
+    this.meshes.litCube=this.litCube();
+    this.meshes.unlitCube=this.unlitCube();
+    this.meshes.blob=this.blobMesh(30);
+    this.initShadow(2048);
+    this.emptyVao=gl.createVertexArray();
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
+    this.ok=true;
+    return true;
+  },
+  prog(vs,fs){
+    const gl=this.gl;
+    const c=(t,s)=>{const sh=gl.createShader(t);gl.shaderSource(sh,s);gl.compileShader(sh);
+      if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(sh));return sh;};
+    const p=gl.createProgram();
+    gl.attachShader(p,c(gl.VERTEX_SHADER,vs));
+    gl.attachShader(p,c(gl.FRAGMENT_SHADER,fs));
+    gl.linkProgram(p);
+    if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(p));
+    const u={};const n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);
+    for(let i=0;i<n;i++){const info=gl.getActiveUniform(p,i);u[info.name.replace(/\[0\]$/,"")]=gl.getUniformLocation(p,info.name);}
+    return {p,u};
+  },
+  // lit cube: pos@0(3) normal@1(3) color@2(3, white). Unit cube spans -0.5..0.5 so scale(w,h,d)=size.
+  litCube(){
+    const P=[],N=[],C=[],I=[];
+    const h=0.5;
+    const faces=[
+      [[ h,-h, h],[ h,-h,-h],[ h, h,-h],[ h, h, h],[1,0,0]],
+      [[-h,-h,-h],[-h,-h, h],[-h, h, h],[-h, h,-h],[-1,0,0]],
+      [[-h, h,-h],[-h, h, h],[ h, h, h],[ h, h,-h],[0,1,0]],
+      [[-h,-h, h],[-h,-h,-h],[ h,-h,-h],[ h,-h, h],[0,-1,0]],
+      [[-h,-h, h],[ h,-h, h],[ h, h, h],[-h, h, h],[0,0,1]],
+      [[ h,-h,-h],[-h,-h,-h],[-h, h,-h],[ h, h,-h],[0,0,-1]],
+    ];
+    let vi=0;
+    for(const f of faces){for(let k=0;k<4;k++){P.push(...f[k]);N.push(...f[4]);C.push(1,1,1);}I.push(vi,vi+1,vi+2,vi,vi+2,vi+3);vi+=4;}
+    return this._litMesh(new Float32Array(P),new Float32Array(N),new Float32Array(C),new Uint16Array(I));
+  },
+  _litMesh(P,N,C,I){
+    const gl=this.gl;const vao=gl.createVertexArray();gl.bindVertexArray(vao);
+    const mk=(data,loc,size)=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,size,gl.FLOAT,false,0,0);};
+    mk(P,0,3);mk(N,1,3);mk(C,2,3);
+    const ib=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,I,gl.STATIC_DRAW);
+    gl.bindVertexArray(null);
+    return {vao,count:I.length,itype:gl.UNSIGNED_SHORT};
+  },
+  // unlit mesh: pos@0(3) color@1(4). Unit cube spans -0.5..0.5.
+  unlitCube(){
+    const P=[],C=[],I=[];
+    const h=0.5;
+    const faces=[
+      [[ h,-h, h],[ h,-h,-h],[ h, h,-h],[ h, h, h]],
+      [[-h,-h,-h],[-h,-h, h],[-h, h, h],[-h, h,-h]],
+      [[-h, h,-h],[-h, h, h],[ h, h, h],[ h, h,-h]],
+      [[-h,-h, h],[-h,-h,-h],[ h,-h,-h],[ h,-h, h]],
+      [[-h,-h, h],[ h,-h, h],[ h, h, h],[-h, h, h]],
+      [[ h,-h,-h],[-h,-h,-h],[-h, h,-h],[ h, h,-h]],
+    ];
+    let vi=0;
+    for(const f of faces){for(let k=0;k<4;k++){P.push(...f[k]);C.push(1,1,1,1);}I.push(vi,vi+1,vi+2,vi,vi+2,vi+3);vi+=4;}
+    return this._unlitMesh(new Float32Array(P),new Float32Array(C),new Uint16Array(I));
+  },
+  blobMesh(seg){
+    const gl=this.gl;const P=[0,0,0],C=[1,1,1,1],I=[];
+    for(let i=0;i<=seg;i++){const a=i/seg*Math.PI*2;P.push(Math.cos(a),0,Math.sin(a));const al=1-Math.pow(i/seg,0.7);C.push(1,1,1,Math.max(0,al));}
+    for(let i=1;i<=seg;i++)I.push(0,i,i+1);
+    return this._unlitMesh(new Float32Array(P),new Float32Array(C),new Uint16Array(I));
+  },
+  _unlitMesh(P,C,I){
+    const gl=this.gl;const vao=gl.createVertexArray();gl.bindVertexArray(vao);
+    const mk=(data,loc,size)=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,size,gl.FLOAT,false,0,0);};
+    mk(P,0,3);mk(C,1,4);
+    const ib=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,I,gl.STATIC_DRAW);
+    gl.bindVertexArray(null);
+    return {vao,count:I.length,itype:gl.UNSIGNED_SHORT};
+  },
+  initShadow(size){
+    const gl=this.gl;
+    const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.DEPTH_COMPONENT24,size,size,0,gl.DEPTH_COMPONENT,gl.TYPE_UNSIGNED_INT,null);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    const fbo=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,tex,0);
+    gl.drawBuffers([gl.NONE]);gl.readBuffer(gl.NONE);
+    const st=gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    this.shadow={tex,fbo,size,complete:st===gl.FRAMEBUFFER_COMPLETE};
+  },
+  resize(w,h,dpr){
+    const c=this.canvas;const W=Math.max(1,Math.floor(w*dpr)),H=Math.max(1,Math.floor(h*dpr));
+    if(c.width!==W||c.height!==H){c.width=W;c.height=H;}
+  }
+};
+
+/* ---------------- Builder: accumulate axis-aligned colored boxes into a static mesh ---------------- */
+class Builder {
+  constructor(){this.P=[];this.N=[];this.C=[];this.I=[];this.v=0;}
+  box(minx,miny,minz,maxx,maxy,maxz,col,topCol,sideCol){
+    const P=this.P,N=this.N,C=this.C,I=this.I;let v=this.v;
+    const top=topCol||col, side=sideCol||col;
+    const faces=[
+      [[maxx,miny,maxz],[maxx,miny,minz],[maxx,maxy,minz],[maxx,maxy,maxz],[1,0,0],side],
+      [[minx,miny,minz],[minx,miny,maxz],[minx,maxy,maxz],[minx,maxy,minz],[-1,0,0],side],
+      [[minx,maxy,minz],[minx,maxy,maxz],[maxx,maxy,maxz],[maxx,maxy,minz],[0,1,0],top],
+      [[minx,miny,maxz],[minx,miny,minz],[maxx,miny,minz],[maxx,miny,maxz],[0,-1,0],col],
+      [[minx,miny,maxz],[maxx,miny,maxz],[maxx,maxy,maxz],[minx,maxy,maxz],[0,0,1],side],
+      [[maxx,miny,minz],[minx,miny,minz],[minx,maxy,minz],[maxx,maxy,minz],[0,0,-1],side],
+    ];
+    for(const f of faces){for(let k=0;k<4;k++){P.push(...f[k]);N.push(...f[4]);C.push(...f[5]);}I.push(v,v+1,v+2,v,v+2,v+3);v+=4;}
+    this.v=v;
+  }
+  build(){
+    if(!this.P.length)return null;
+    return GLR._litMesh(new Float32Array(this.P),new Float32Array(this.N),new Float32Array(this.C),new Uint16Array(this.I));
+  }
+}
+
+/* ============================== AUDIO (Web Audio) ==============================
+   Cheerful scheduled music loop + synthesized SFX. Context is created lazily on the
+   first user gesture (browser autoplay policy). All sounds are generated, no files. */
+
+const AudioEng = {
+  ctx:null, master:null, musicBus:null, sfxBus:null,
+  muted:false, unlocked:false, musicOn:false, _timer:null,
+  _step:0, _nextTime:0, _tempo:112,
+
+  ensure(){
+    if(this.ctx) return true;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if(!AC) return false;
+    this.ctx = new AC();
+    this.master = this.ctx.createGain(); this.master.gain.value = this.muted?0:0.85; this.master.connect(this.ctx.destination);
+    this.musicBus = this.ctx.createGain(); this.musicBus.gain.value = 0.34; this.musicBus.connect(this.master);
+    this.sfxBus = this.ctx.createGain(); this.sfxBus.gain.value = 0.5; this.sfxBus.connect(this.master);
+    // gentle limiter-ish compressor so layered notes never clip harshly
+    return true;
+  },
+  resume(){ if(this.ctx && this.ctx.state==="suspended") this.ctx.resume(); },
+  unlock(){ this.unlocked=true; if(this.ensure()) this.resume(); },
+  setMuted(m){ this.muted=m; if(this.master) this.master.gain.setTargetAtTime(m?0:0.85, this.ctx.currentTime, 0.02); },
+
+  /* ---- primitives ---- */
+  _tone(freq, t, dur, type, vol, bus, detune, glideTo){
+    const ctx=this.ctx;
+    const o=ctx.createOscillator(); o.type=type||"sine"; o.frequency.setValueAtTime(freq,t);
+    if(glideTo) o.frequency.exponentialRampToValueAtTime(Math.max(1,glideTo), t+dur);
+    if(detune) o.detune.value=detune;
+    const g=ctx.createGain();
+    g.gain.setValueAtTime(0,t);
+    g.gain.linearRampToValueAtTime(vol, t+Math.min(0.02,dur*0.2));
+    g.gain.exponentialRampToValueAtTime(0.0008, t+dur);
+    o.connect(g); g.connect(bus||this.sfxBus);
+    o.start(t); o.stop(t+dur+0.02);
+    return {o,g};
+  },
+  _noise(t, dur, vol, hp, bus){
+    const ctx=this.ctx;
+    const n=Math.floor(ctx.sampleRate*dur);
+    const buf=ctx.createBuffer(1,n,ctx.sampleRate);
+    const d=buf.getChannelData(0);
+    for(let i=0;i<n;i++) d[i]=(Math.random()*2-1)*(1-i/n);
+    const src=ctx.createBufferSource(); src.buffer=buf;
+    const f=ctx.createBiquadFilter(); f.type="highpass"; f.frequency.value=hp||2000;
+    const g=ctx.createGain(); g.gain.setValueAtTime(vol,t); g.gain.exponentialRampToValueAtTime(0.0008,t+dur);
+    src.connect(f); f.connect(g); g.connect(bus||this.sfxBus);
+    src.start(t); src.stop(t+dur);
+  },
+
+  /* ---- SFX ---- */
+  sfx(name){
+    if(!this.unlocked||!this.ensure()||this.muted) return;
+    this.resume();
+    const t=this.ctx.currentTime, B=this.sfxBus;
+    switch(name){
+      case "jump": this._tone(340,t,0.16,"square",0.28,B,0,620); break;
+      case "land": this._noise(t,0.09,0.20,900); this._tone(150,t,0.09,"sine",0.22,B,0,90); break;
+      case "coin": this._tone(988,t,0.09,"square",0.24,B); this._tone(1319,t+0.07,0.16,"square",0.24,B); break;
+      case "spring": this._tone(300,t,0.30,"sine",0.34,B,0,1100); this._tone(600,t,0.24,"triangle",0.16,B,0,1500); break;
+      case "stomp": this._tone(220,t,0.14,"square",0.3,B,0,70); this._noise(t,0.10,0.22,600); break;
+      case "death": this._tone(400,t,0.5,"sawtooth",0.3,B,0,60); this._noise(t,0.3,0.16,400); break;
+      case "check": this._tone(660,t,0.12,"triangle",0.26,B); this._tone(880,t+0.1,0.2,"triangle",0.26,B); break;
+      case "crumble": this._noise(t,0.3,0.24,300); this._tone(120,t,0.25,"square",0.12,B,0,50); break;
+      case "fanfare": {
+        const seq=[523,659,784,1047,784,1047,1319];
+        seq.forEach((f,i)=>this._tone(f,t+i*0.12,0.3,"triangle",0.3,B));
+        seq.forEach((f,i)=>this._tone(f/2,t+i*0.12,0.3,"square",0.12,B));
+        break;
+      }
+      case "ui": this._tone(520,t,0.07,"square",0.2,B); break;
+      case "splash": this._noise(t,0.4,0.24,500); break;
+    }
+  },
+
+  /* ---- music ---- */
+  startMusic(){
+    if(!this.unlocked||!this.ensure()) return;
+    this.resume();
+    if(this.musicOn) return;
+    this.musicOn=true; this._step=0; this._nextTime=this.ctx.currentTime+0.06;
+    this._timer=setInterval(()=>this._schedule(),25);
+  },
+  stopMusic(){ this.musicOn=false; if(this._timer){clearInterval(this._timer);this._timer=null;} },
+  _schedule(){
+    if(!this.musicOn) return;
+    const spb=60/this._tempo/4; // seconds per 16th
+    while(this._nextTime < this.ctx.currentTime+0.14){
+      this._playStep(this._step, this._nextTime);
+      this._nextTime += spb;
+      this._step=(this._step+1)%64;
+    }
+  },
+  _playStep(s,t){
+    const B=this.musicBus;
+    const bar=(s>>4)&3, st=s&15;
+    // I - V - vi - IV in C, warm voicings
+    const CH=[[48,55,60,64,67],[43,50,59,62,67],[45,52,57,60,64],[41,48,57,60,65]];
+    const BASS=[36,31,33,29];
+    const chord=CH[bar];
+    // bass on 0 and 8
+    if(st===0||st===8) this._tone(mtof(BASS[bar]),t,0.34,"triangle",0.5,B);
+    if(st===6) this._tone(mtof(BASS[bar]+7),t,0.2,"triangle",0.3,B);
+    // soft pad at bar start (detuned saws, very quiet)
+    if(st===0){
+      for(let i=2;i<chord.length;i++){
+        this._tone(mtof(chord[i]),t,1.9,"sawtooth",0.055,B,-6);
+        this._tone(mtof(chord[i]),t,1.9,"sawtooth",0.055,B,+6);
+      }
+    }
+    // plucky arpeggio on 8ths
+    if(st%2===0){
+      const idx=(st/2)%chord.length;
+      const note=chord[2+ (idx%(chord.length-2))] + (st%4===2?12:0);
+      this._tone(mtof(note),t,0.22,"triangle",0.16,B);
+    }
+    // sparkle melody: a few notes per bar
+    const MEL=[ // per bar, 16th-step -> midi offset (or null)
+      {0:12,6:16,10:19},
+      {0:11,6:14,12:19},
+      {0:12,4:16,10:21},
+      {0:9,6:12,8:16,14:21},
+    ];
+    const m=MEL[bar][st];
+    if(m!=null) this._tone(mtof(72+m-12),t,0.3,"sine",0.14,B);
+    // light percussion
+    if(st===0||st===8) this._kick(t);
+    if(st%4===2) this._hat(t,0.05);
+    if(st===14) this._hat(t,0.09);
+  },
+  _kick(t){
+    const ctx=this.ctx;const o=ctx.createOscillator();o.type="sine";
+    o.frequency.setValueAtTime(150,t);o.frequency.exponentialRampToValueAtTime(45,t+0.12);
+    const g=ctx.createGain();g.gain.setValueAtTime(0.5,t);g.gain.exponentialRampToValueAtTime(0.001,t+0.16);
+    o.connect(g);g.connect(this.musicBus);o.start(t);o.stop(t+0.18);
+  },
+  _hat(t,vol){ this._noise(t,0.05,vol,6000,this.musicBus); }
+};
+function mtof(m){ return 440*Math.pow(2,(m-69)/12); }
+
+/* ============================== GAME (loop, camera, input, anim, UI, hooks) ============================== */
+
+/* ---------------- per-level palettes ---------------- */
+const PALETTES = [
+  { // 1 · First Light — cool dawn meadow
+    skyTop:[0.30,0.52,0.86], skyHorizon:[1.00,0.80,0.66], sun:[1.00,0.93,0.74], sunPos:[0.74,0.70],
+    cloud:[1.00,0.93,0.90], lightDir:[0.48,0.80,0.36], sunColor:[1.00,0.95,0.86], ambient:[0.44,0.48,0.58],
+    fog:[0.80,0.86,0.96], fogNear:46, fogFar:135,
+    side:[0.44,0.31,0.21], top:[0.36,0.68,0.34], spike:[0.72,0.74,0.80], crumble:[0.62,0.52,0.40],
+    mover:[0.56,0.42,0.28], moverTop:[0.70,0.55,0.36], spring:[0.92,0.36,0.40], springTop:[1.0,0.85,0.85],
+    hero:[0.96,0.56,0.24], heroDark:[0.80,0.40,0.16], accent:[0.22,0.44,0.86],
+    enemy:[0.56,0.36,0.78], coin:[1.00,0.82,0.22], sea:[0.80,0.88,0.97],
+    trunk:[0.42,0.29,0.18], leaf:[0.30,0.60,0.30],
+  },
+  { // 2 · Sunset Spire — warm dusk over a cloud sea
+    skyTop:[0.22,0.14,0.40], skyHorizon:[1.00,0.50,0.30], sun:[1.00,0.66,0.36], sunPos:[0.50,0.40],
+    cloud:[1.00,0.72,0.56], lightDir:[-0.46,0.66,0.58], sunColor:[1.00,0.76,0.56], ambient:[0.42,0.34,0.48],
+    fog:[0.96,0.56,0.42], fogNear:48, fogFar:140,
+    side:[0.40,0.29,0.50], top:[0.86,0.62,0.44], spike:[0.52,0.46,0.62], crumble:[0.56,0.42,0.56],
+    mover:[0.62,0.44,0.30], moverTop:[0.78,0.58,0.38], spring:[0.20,0.82,0.76], springTop:[0.75,1.0,0.96],
+    hero:[0.96,0.56,0.24], heroDark:[0.80,0.40,0.16], accent:[0.22,0.44,0.86],
+    enemy:[0.34,0.56,0.82], coin:[1.00,0.85,0.26], sea:[1.00,0.62,0.44],
+    trunk:[0.40,0.26,0.34], leaf:[0.85,0.45,0.55],
+  }
+];
+
+/* ---------------- game state ---------------- */
+const G = {
+  level:0, sim:null, phase:"boot", clockRunning:false,
+  acc:0, last:0, playTime:0, alpha:1, time:0, lastDt:0, fadeT:0,
+  rp:[0,1,0], rc:[0,1,0],
+  yaw:Math.PI, pitch:0.46, dist:9.6, target:[0,1.6,0], camPos:[0,4,10],
+  shake:0, flash:0, flashColor:[1,1,1],
+  heroAnim:{ yaw:0, runPhase:0, land:0, spring:0, blink:0, blinkT:2, squash:1 },
+  springComp:{},
+  started:false, muted:false,
+};
+const cam = G; // alias
+
+/* ---------------- DOM ---------------- */
+const $ = (id) => document.getElementById(id);
+const DOM = {};
+function grabDOM(){
+  ["gl","hud","coinCount","coinPill","timeText","livesPill","title","clear","clearTitle","clearStats",
+   "clearNext","over","overStats","hint","toast","fade"].forEach(id=>DOM[id]=$(id));
+}
+
+/* ---------------- seeded rng ---------------- */
+function makeRng(seed){ let s=seed>>>0; return function(){ s=(s*1664525+1013904223)>>>0; return s/4294967296; }; }
+
+/* ---------------- level visuals ---------------- */
+let staticMesh=null;
+let springBlocks=[], crumbleBlocks=[], groundBlocks=[], decoClouds=[];
+function buildLevelVisuals(n){
+  const L=LEVELS[n], pal=PALETTES[n];
+  const B=new Builder();
+  springBlocks=[]; crumbleBlocks=[]; groundBlocks=[];
+  const rnd=makeRng(1234+n*77);
+  for(let i=0;i<L.blocks.length;i++){
+    const b=L.blocks[i], kind=b.kind||"ground";
+    const mn=b.min, mx=b.max;
+    if(kind==="spring"){ springBlocks.push({i,mn,mx}); continue; }
+    if(kind==="crumble"){ crumbleBlocks.push({i,mn,mx}); continue; }
+    if(kind==="spikes"){
+      // spikes: base + triangular teeth approximated by tapered boxes
+      B.box(mn[0],mn[1],mn[2],mx[0],mn[1]+0.18,mx[2],pal.spike,pal.spike);
+      const spanX=mx[0]-mn[0], spanZ=mx[2]-mn[2];
+      const nx=Math.max(1,Math.round(spanX/0.7)), nz=Math.max(1,Math.round(spanZ/0.7));
+      for(let a=0;a<nx;a++)for(let c=0;c<nz;c++){
+        const x0=mn[0]+a*(spanX/nx), z0=mn[2]+c*(spanZ/nz);
+        const w=(spanX/nx)*0.5, d=(spanZ/nz)*0.5;
+        B.box(x0+w*0.25,mn[1]+0.18,z0+d*0.25,x0+w*1.75,mx[1],z0+d*1.75,pal.spike,[0.9,0.92,0.96]);
+      }
+      continue;
+    }
+    // ground
+    groundBlocks.push({i,mn,mx});
+    B.box(mn[0],mn[1],mn[2],mx[0],mx[1],mx[2],pal.side,pal.top,pal.side);
+    // decorations on wide, low blocks
+    const w=mx[0]-mn[0], d=mx[2]-mn[2];
+    if(w>=4 && d>=4 && mx[1]<=13){
+      const topY=mx[1];
+      // grass tufts / flowers
+      const tufts=Math.floor(w*d*0.10);
+      for(let t=0;t<tufts;t++){
+        const x=mn[0]+0.6+rnd()*(w-1.2), z=mn[2]+0.6+rnd()*(d-1.2);
+        const fh=0.18+rnd()*0.22;
+        const col=rnd()<0.25?[1.0,0.85,0.35]:(rnd()<0.5?[0.32,0.72,0.34]:[0.40,0.78,0.40]);
+        B.box(x-0.05,topY,z-0.05,x+0.05,topY+fh,z+0.05,col,col);
+      }
+      // tree on some blocks
+      if(rnd()<0.5 && w>=5){
+        const tx=mn[0]+1.2+rnd()*(w-2.4), tz=mn[2]+1.2+rnd()*(d-2.4);
+        const th=1.0+rnd()*0.7;
+        B.box(tx-0.16,topY,tz-0.16,tx+0.16,topY+th,tz+0.16,pal.trunk,pal.trunk);
+        const lr=0.7+rnd()*0.4;
+        B.box(tx-lr,topY+th,tz-lr,tx+lr,topY+th+lr*1.3,tz+lr,pal.leaf,pal.leaf);
+        B.box(tx-lr*0.6,topY+th+lr*1.1,tz-lr*0.6,tx+lr*0.6,topY+th+lr*1.8,tz+lr*0.6,pal.leaf,pal.leaf);
+      }
+    }
+  }
+  staticMesh=B.build();
+  // drifting cloud puffs (dynamic)
+  decoClouds=[];
+  const cr=makeRng(999+n);
+  for(let i=0;i<16;i++){
+    const ang=cr()*Math.PI*2, rad=14+cr()*46;
+    decoClouds.push({
+      x:Math.cos(ang)*rad+8, y:-6-cr()*16+ (cr()<0.3? 10+cr()*8:0), z:Math.sin(ang)*rad-12,
+      s:2.2+cr()*3.4, spd:0.15+cr()*0.35, ph:cr()*Math.PI*2, a:0.5+cr()*0.4
+    });
+  }
+}
+
+/* ---------------- particles ---------------- */
+const particles=[];
+const PMAX=220;
+function spawnBurst(x,y,z,count,opt){
+  opt=opt||{};
+  const spd=opt.speed||3, up=opt.up||2, life=opt.life||0.6, size=opt.size||0.12, grav=opt.grav!=null?opt.grav:9;
+  const col=opt.color||[1,1,1], col2=opt.color2||col, spread=opt.spread||1;
+  for(let i=0;i<count;i++){
+    if(particles.length>=PMAX) break;
+    const a=Math.random()*Math.PI*2, r=Math.random()*spread;
+    particles.push({
+      x:x+Math.cos(a)*r*0.3, y:y+Math.random()*0.1, z:z+Math.sin(a)*r*0.3,
+      vx:Math.cos(a)*r*spd*(0.4+Math.random()*0.6), vy:up*(0.4+Math.random()*0.8), vz:Math.sin(a)*r*spd*(0.4+Math.random()*0.6),
+      life:life*(0.7+Math.random()*0.6), max:life, size:size*(0.7+Math.random()*0.7),
+      grav, color:Math.random()<0.5?col:col2, spin:Math.random()*Math.PI
+    });
+  }
+}
+function updateParticles(dt){
+  for(let i=particles.length-1;i>=0;i--){
+    const p=particles[i];
+    p.life-=dt;
+    if(p.life<=0){ particles.splice(i,1); continue; }
+    p.vy-=p.grav*dt;
+    p.x+=p.vx*dt; p.y+=p.vy*dt; p.z+=p.vz*dt;
+    p.spin+=dt*6;
+  }
+}
+
+/* ---------------- input ---------------- */
+const keys={};
+let pointerDown=false, pointerLast=[0,0], pointerMoved=0;
+function bindInput(){
+  window.addEventListener("keydown",e=>{
+    const k=e.key.toLowerCase();
+    if(["arrowup","arrowdown","arrowleft","arrowright"," ","spacebar"].includes(k)) e.preventDefault();
+    if(!keys[k]) onKeyDown(k);
+    keys[k]=true;
+    AudioEng.resume();
+  });
+  window.addEventListener("keyup",e=>{ keys[e.key.toLowerCase()]=false; });
+  window.addEventListener("blur",()=>{ for(const k in keys) keys[k]=false; });
+  const cv=DOM.gl;
+  cv.addEventListener("pointerdown",e=>{ pointerDown=true; pointerLast=[e.clientX,e.clientY]; pointerMoved=0; cv.setPointerCapture(e.pointerId); AudioEng.resume(); AudioEng.unlock&&AudioEng.unlock(); });
+  cv.addEventListener("pointermove",e=>{
+    if(!pointerDown) return;
+    const dx=e.clientX-pointerLast[0], dy=e.clientY-pointerLast[1];
+    pointerLast=[e.clientX,e.clientY]; pointerMoved+=Math.abs(dx)+Math.abs(dy);
+    cam.yaw-=dx*0.006; cam.pitch=clamp(cam.pitch+dy*0.005,0.12,1.32);
+  });
+  const up=e=>{ pointerDown=false; };
+  cv.addEventListener("pointerup",up); cv.addEventListener("pointercancel",up);
+  cv.addEventListener("wheel",e=>{ e.preventDefault(); cam.dist=clamp(cam.dist+e.deltaY*0.01,5,16); },{passive:false});
+}
+function onKeyDown(k){
+  if(G.phase==="title"){ startLevel(0); return; }
+  if(k==="m"){ toggleMute(); return; }
+  if(G.phase==="over"){ if(k==="r"){ startLevel(G.level); } else if(k==="escape"){ showTitle(); } return; }
+  if(G.phase==="clear"){ if(k==="r"||k==="enter"||k===" "){ advanceAfterClear(); } else if(k==="escape"){ showTitle(); } return; }
+  if(k==="r"){ startLevel(G.level); return; }
+  if(k==="escape"){ showTitle(); return; }
+}
+function toggleMute(){
+  G.muted=!G.muted; AudioEng.setMuted(G.muted);
+  toast(G.muted?"🔇 muted":"🔊 sound on");
+}
+function worldInput(){
+  // camera-relative WASD/arrows -> world direction
+  let f=0,s=0;
+  if(keys["w"]||keys["arrowup"])f+=1;
+  if(keys["s"]||keys["arrowdown"])f-=1;
+  if(keys["d"]||keys["arrowright"])s+=1;
+  if(keys["a"]||keys["arrowleft"])s-=1;
+  const sy=Math.sin(cam.yaw), cy=Math.cos(cam.yaw);
+  // forward (world XZ) = (-sin yaw, -cos yaw); right = (cos yaw, -sin yaw)
+  let wx=(-sy)*f + (cy)*s;
+  let wz=(-cy)*f + (-sy)*s;
+  const l=Math.hypot(wx,wz); if(l>1){wx/=l;wz/=l;}
+  return {x:wx,z:wz,jump:!!(keys[" "]||keys["spacebar"])};
+}
+
+/* ---------------- events ---------------- */
+function snapshot(){
+  const S=G.sim.S,h=S.hero;
+  return { x:h.x,y:h.y,z:h.z,vy:h.vy,onGround:h.onGround,coins:S.coins,lives:S.lives,status:S.status,tick:S.tick,
+    respawn:S.respawn.slice(), taken:S.coinsTaken.slice(), enemies:S.enemies.map(e=>e.alive),
+    crumble:S.crumble.map(c=>c.gone), jumped:S.jumpedThisTick, ex:S.enemies.map(e=>[e.x,e.y,e.z]) };
+}
+function syncEvents(prev){
+  const S=G.sim.S, L=LEVELS[G.level], pal=PALETTES[G.level], h=S.hero;
+  // coins
+  if(S.coins>prev.coins){
+    for(let i=0;i<S.coinsTaken.length;i++) if(S.coinsTaken[i]&&!prev.taken[i]){
+      const c=L.coins[i]; spawnBurst(c[0],c[1],c[2],10,{color:[1,0.9,0.3],color2:[1,1,0.7],speed:2.4,up:2.6,life:0.6,size:0.1,grav:5});
+    }
+    AudioEng.sfx("coin"); bumpCoins();
+  }
+  // checkpoint
+  if(S.respawn[0]!==prev.respawn[0]||S.respawn[1]!==prev.respawn[1]||S.respawn[2]!==prev.respawn[2]){
+    if(prev.tick>0||S.tick>0){ AudioEng.sfx("check"); toast("✦ Checkpoint!");
+      spawnBurst(S.respawn[0],S.respawn[1]+0.4,S.respawn[2],16,{color:[0.5,0.95,1],color2:[1,1,0.6],speed:2,up:3.4,life:0.9,size:0.11,grav:2}); }
+  }
+  // stomps
+  for(let i=0;i<S.enemies.length;i++){
+    if(prev.enemies[i]&&!S.enemies[i].alive){
+      const e=S.enemies[i]; spawnBurst(e.x,e.y+0.4,e.z,14,{color:pal.enemy,color2:[1,1,1],speed:3,up:2.4,life:0.6,size:0.13,grav:8});
+      AudioEng.sfx("stomp"); cam.shake=Math.max(cam.shake,0.25);
+    }
+  }
+  // spring launch (vy jumps to ~20)
+  if(prev.vy<5 && h.vy>=19){
+    AudioEng.sfx("spring");
+    // find the spring under the hero and compress it
+    let best=-1,bd=1e9;
+    for(const sp of springBlocks){
+      const cx=(sp.mn[0]+sp.mx[0])/2, cz=(sp.mn[2]+sp.mx[2])/2;
+      const dx=Math.abs(h.x-cx), dz=Math.abs(h.z-cz);
+      if(dx<2.2&&dz<2.2){ const d=dx+dz; if(d<bd){bd=d;best=sp.i;} }
+    }
+    if(best>=0) G.springComp[best]=1;
+    spawnBurst(h.x,h.y,h.z,12,{color:pal.springTop,color2:[1,1,1],speed:2.6,up:1.5,life:0.5,size:0.11,grav:6});
+  }
+  // crumble break
+  for(let i=0;i<S.crumble.length;i++){
+    if(!prev.crumble[i]&&S.crumble[i].gone){
+      const b=L.blocks[i]; const cx=(b.min[0]+b.max[0])/2, cz=(b.min[2]+b.max[2])/2, cy=b.min[1];
+      spawnBurst(cx,cy+0.4,cz,16,{color:pal.crumble,color2:[0.4,0.3,0.3],speed:2.2,up:1.2,life:0.9,size:0.16,grav:12,spread:1.4});
+      AudioEng.sfx("crumble");
+    }
+  }
+  // jump
+  if(S.jumpedThisTick && prev.onGround){ AudioEng.sfx("jump"); }
+  // landing
+  if(!prev.onGround && h.onGround && prev.vy<-3){
+    AudioEng.sfx("land");
+    const impact=clamp(-prev.vy/20,0.2,1);
+    G.heroAnim.land=1; cam.shake=Math.max(cam.shake,0.12*impact);
+    spawnBurst(h.x,h.y+0.05,h.z,Math.floor(4+impact*8),{color:[0.9,0.88,0.8],color2:[1,1,1],speed:1.6*impact,up:0.8,life:0.4,size:0.1,grav:6,spread:1.2});
+  }
+  // death / respawn
+  const dx=h.x-prev.x, dy=h.y-prev.y, dz=h.z-prev.z;
+  if(dx*dx+dy*dy+dz*dz>2.25){
+    if(S.tick<prev.tick){ onGameOver(); } // full reset happened
+    else {
+      AudioEng.sfx("death"); cam.shake=0.5; G.flash=0.5; G.flashColor=[1,0.25,0.25];
+      spawnBurst(prev.x,prev.y+0.6,prev.z,22,{color:[1,0.4,0.4],color2:[1,1,1],speed:4,up:3,life:0.8,size:0.14,grav:9});
+      updateLives();
+    }
+  }
+  // win
+  if(S.status==="won" && prev.status!=="won"){ onWin(); }
+}
+
+/* ---------------- drawing helpers ---------------- */
+const _ident=M4.ident();
+let _mainU=null;
+function useMain(){ const P=GLR.progs.main; GLR.gl.useProgram(P.p); _mainU=P.u; return P; }
+function setMainCommon(proj,view,lightVP,pal,camPos){
+  const gl=GLR.gl,u=_mainU;
+  gl.uniformMatrix4fv(u.uProj,false,proj);
+  gl.uniformMatrix4fv(u.uView,false,view);
+  gl.uniformMatrix4fv(u.uLightVP,false,lightVP);
+  gl.uniform3f(u.uLightDir,pal.lightDir[0],pal.lightDir[1],pal.lightDir[2]);
+  gl.uniform3f(u.uSunColor,pal.sunColor[0],pal.sunColor[1],pal.sunColor[2]);
+  gl.uniform3f(u.uAmbient,pal.ambient[0],pal.ambient[1],pal.ambient[2]);
+  gl.uniform3f(u.uCamPos,camPos[0],camPos[1],camPos[2]);
+  gl.uniform3f(u.uFogColor,pal.fog[0],pal.fog[1],pal.fog[2]);
+  gl.uniform1f(u.uFogNear,pal.fogNear); gl.uniform1f(u.uFogFar,pal.fogFar);
+  gl.uniform1f(u.uShadowOn,(GLR.shadow.complete&&G.shadowOn!==false)?1:0);
+  gl.uniform1i(u.uShadowMap,0);
+}
+function drawLit(mesh,model,color,emissive){
+  const gl=GLR.gl,u=_mainU;
+  gl.uniformMatrix4fv(u.uModel,false,model||_ident);
+  gl.uniformMatrix3fv(u.uNormalMat,false,M4.normalFrom(model||_ident));
+  gl.uniform3f(u.uColorMul,color[0],color[1],color[2]);
+  gl.uniform1f(u.uEmissive,emissive||0);
+  gl.bindVertexArray(mesh.vao);
+  gl.drawElements(gl.TRIANGLES,mesh.count,mesh.itype,0);
+}
+function boxAt(cx,cy,cz,sx,sy,sz,color,ry,emissive){
+  drawLit(GLR.meshes.litCube, M4.compose(cx,cy,cz,ry||0,0,0,sx,sy,sz), color, emissive);
+}
+
+/* ---------------- hero ---------------- */
+// helper: model = root * T(p) * R * T(o) * S(s)
+function partM(root,px,py,pz, rx,rz, ox,oy,oz, sx,sy,sz){
+  let m=M4.trans(px,py,pz);
+  if(rx)m=M4.mul(m,M4.rotX(rx));
+  if(rz)m=M4.mul(m,M4.rotZ(rz));
+  m=M4.mul(m,M4.trans(ox,oy,oz));
+  m=M4.mul(m,M4.scale(sx,sy,sz));
+  return M4.mul(root,m);
+}
+function drawHero(rx,ry,rz,st){
+  const pal=PALETTES[G.level], a=G.heroAnim;
+  const speed=Math.hypot(st.vx,st.vz);
+  const root=M4.compose(rx,ry,rz, a.yaw,0,0, 1,a.squash,1);
+  const cube=GLR.meshes.litCube;
+  const running=a.onGround&&speed>0.6;
+  const airborne=!a.onGround;
+  const swing=running?Math.sin(a.runPhase)*0.7:0;
+  const swing2=running?Math.sin(a.runPhase+Math.PI)*0.7:0;
+  const bob=running?Math.abs(Math.sin(a.runPhase))*0.05:(a.onGround?Math.sin(G.time*2)*0.02:0);
+  const tuck=airborne?(st.vy>0?0.7:-0.25):0;
+  const armSw=airborne?(st.vy>0?-2.2:-1.3):(running?Math.sin(a.runPhase+Math.PI)*0.6:0);
+  const blink=a.blink;
+  const C=pal.hero, CD=pal.heroDark, AC=pal.accent;
+  // legs (hip pivot y=0.40)
+  drawLit(cube,partM(root,-0.14,0.40,0, airborne?tuck:swing,0, 0,-0.20,0, 0.20,0.42,0.24),CD);
+  drawLit(cube,partM(root, 0.14,0.40,0, airborne?-tuck*0.6:swing2,0, 0,-0.20,0, 0.20,0.42,0.24),CD);
+  // body + belt
+  drawLit(cube,partM(root,0,0.63+bob,0, 0,0, 0,0,0, 0.50,0.46,0.38),C,0.06);
+  drawLit(cube,partM(root,0,0.46+bob,0, 0,0, 0,0,0, 0.53,0.10,0.41),AC,0.1);
+  // arms (shoulder pivot y=0.84)
+  const armZ=airborne?0.25:0.12;
+  drawLit(cube,partM(root,-0.33,0.84+bob,0, armSw,armZ, 0,-0.19,0, 0.15,0.40,0.17),C);
+  drawLit(cube,partM(root, 0.33,0.84+bob,0, -armSw,-armZ, 0,-0.19,0, 0.15,0.40,0.17),C);
+  // head
+  const hy=1.06+bob;
+  drawLit(cube,partM(root,0,hy,0, 0,0, 0,0,0, 0.46,0.40,0.42),C,0.05);
+  // eyes (front +Z)
+  const eyeY=hy+0.02;
+  drawLit(cube,partM(root,-0.12,eyeY,0.215, 0,0, 0,0,0, 0.11,0.14*blink+0.02,0.04),[1,1,1]);
+  drawLit(cube,partM(root, 0.12,eyeY,0.215, 0,0, 0,0,0, 0.11,0.14*blink+0.02,0.04),[1,1,1]);
+  if(blink>0.4){
+    drawLit(cube,partM(root,-0.10,eyeY,0.24, 0,0, 0,0,0, 0.05,0.07,0.03),[0.12,0.1,0.16]);
+    drawLit(cube,partM(root, 0.14,eyeY,0.24, 0,0, 0,0,0, 0.05,0.07,0.03),[0.12,0.1,0.16]);
+  }
+  // antenna tuft
+  drawLit(cube,partM(root,0,hy+0.24,0, 0,0, 0,0,0, 0.09,0.16,0.09),AC,0.25);
+}
+
+/* ---------------- entities ---------------- */
+function drawEnemies(st){
+  const pal=PALETTES[G.level], S=G.sim.S;
+  const cube=GLR.meshes.litCube;
+  for(let i=0;i<S.enemies.length;i++){
+    const e=S.enemies[i]; if(!e.alive) continue;
+    const wob=Math.sin(G.time*6+i)*0.05;
+    const lean=Math.sin(G.time*3+i)*0.06;
+    const root=M4.compose(e.x,e.y,e.z,0,lean,0,1,1,1);
+    drawLit(cube,partM(root,0,0.26+wob,0, 0,0, 0,0,0, 0.92,0.5,0.92),pal.enemy,0.05);      // body
+    drawLit(cube,partM(root,0,0.66+wob,0, 0,0, 0,0,0, 0.72,0.42,0.72),pal.enemy,0.05);      // head
+    drawLit(cube,partM(root,-0.26,0.05,0, 0,0, 0,0,0, 0.24,0.14,0.3),pal.heroDark);         // feet
+    drawLit(cube,partM(root, 0.26,0.05,0, 0,0, 0,0,0, 0.24,0.14,0.3),pal.heroDark);
+    drawLit(cube,partM(root,0,0.5+wob,0, 0,0, 0,0,0, 0.5,0.1,0.5),pal.accent,0.1);          // belt stripe
+    // eyes on both Z faces (patrols along Z)
+    for(const s of [1,-1]){
+      drawLit(cube,partM(root,-0.16,0.7+wob,0.37*s, 0,0, 0,0,0, 0.16,0.18,0.05),[1,1,1]);
+      drawLit(cube,partM(root, 0.16,0.7+wob,0.37*s, 0,0, 0,0,0, 0.16,0.18,0.05),[1,1,1]);
+      drawLit(cube,partM(root,-0.14,0.69+wob,0.40*s, 0,0, 0,0,0, 0.07,0.09,0.03),[0.55,0.1,0.16]);
+      drawLit(cube,partM(root, 0.18,0.69+wob,0.40*s, 0,0, 0,0,0, 0.07,0.09,0.03),[0.55,0.1,0.16]);
+    }
+  }
+}
+function drawCoins(){
+  const pal=PALETTES[G.level], L=LEVELS[G.level], S=G.sim.S, cube=GLR.meshes.litCube;
+  for(let i=0;i<L.coins.length;i++){
+    if(S.coinsTaken[i]) continue;
+    const c=L.coins[i];
+    const spin=G.time*3+i*0.7;
+    const bob=Math.sin(G.time*2.4+i)*0.12;
+    const sx=Math.abs(Math.cos(spin))*0.62+0.06; // fake spin width
+    drawLit(cube,M4.compose(c[0],c[1]+bob,c[2],spin,0,0,sx,0.62,0.62),pal.coin,0.4);
+  }
+}
+function drawMovers(){
+  const pal=PALETTES[G.level], L=LEVELS[G.level], S=G.sim.S, cube=GLR.meshes.litCube;
+  for(let i=0;i<L.movers.length;i++){
+    const m=L.movers[i], c=S.movers[i], s=m.size;
+    drawLit(cube,M4.compose(c.x,c.y,c.z,0,0,0,s[0],s[1],s[2]),pal.mover,0.03);
+    drawLit(cube,M4.compose(c.x,c.y+s[1]/2+0.01,c.z,0,0,0,s[0]*0.94,0.03,s[2]*0.94),pal.moverTop,0.1);
+  }
+}
+function drawSprings(){
+  const pal=PALETTES[G.level], cube=GLR.meshes.litCube;
+  for(const sp of springBlocks){
+    const comp=G.springComp[sp.i]||0;
+    const hgt=(sp.mx[1]-sp.mn[1])*(1-0.55*comp);
+    const cx=(sp.mn[0]+sp.mx[0])/2, cz=(sp.mn[2]+sp.mx[2])/2;
+    const w=(sp.mx[0]-sp.mn[0]), d=(sp.mx[2]-sp.mn[2]);
+    drawLit(cube,M4.compose(cx,sp.mn[1]+hgt*0.5,cz,0,0,0,w*0.7,hgt,d*0.7),pal.spring,0.05);
+    drawLit(cube,M4.compose(cx,sp.mn[1]+hgt+0.06,cz,0,0,0,w,0.12,d),pal.springTop,0.25);
+  }
+}
+function drawCrumbles(){
+  const pal=PALETTES[G.level], L=LEVELS[G.level], S=G.sim.S, cube=GLR.meshes.litCube;
+  for(const cb of crumbleBlocks){
+    const c=S.crumble[cb.i]; if(c.gone) continue;
+    let ox=0,oz=0,oy=0;
+    if(c.armedAt>=0){ const t=(S.tick-c.armedAt)/30; const sh=t*0.12; ox=(Math.random()-0.5)*sh; oz=(Math.random()-0.5)*sh; oy=(Math.random()-0.5)*sh*0.5; }
+    const b=L.blocks[cb.i];
+    const cx=(b.min[0]+b.max[0])/2+ox, cz=(b.min[2]+b.max[2])/2+oz, cy=(b.min[1]+b.max[1])/2+oy;
+    const col=c.armedAt>=0?[pal.crumble[0]+0.2,pal.crumble[1],pal.crumble[2]]:pal.crumble;
+    drawLit(cube,M4.compose(cx,cy,cz,0,0,0,b.max[0]-b.min[0],b.max[1]-b.min[1],b.max[2]-b.min[2]),col,0.02);
+  }
+}
+function drawGoal(){
+  const L=LEVELS[G.level], pal=PALETTES[G.level], cube=GLR.meshes.litCube;
+  const g=L.goal;
+  const pulse=0.5+0.5*Math.sin(G.time*3);
+  // floating spinning gem above a pad
+  drawLit(cube,M4.compose(g[0],g[1]+0.1,g[2],0,0,0,1.4,0.2,1.4),[0.9,0.9,1],0.1);
+  drawLit(cube,M4.compose(g[0],g[1]+1.0+Math.sin(G.time*2)*0.15,g[2],G.time*1.6,0,0,0.5,0.7,0.5),[0.4+0.3*pulse,0.9,1.0],0.5+0.3*pulse);
+}
+function drawClouds(dt){
+  const pal=PALETTES[G.level];
+  for(const cl of decoClouds){
+    cl.x+=cl.spd*dt; if(cl.x>70)cl.x=-70;
+    const a=cl.a*(0.7+0.3*Math.sin(G.time*0.5+cl.ph));
+    drawUnlit(M4.compose(cl.x,cl.y+Math.sin(G.time*0.4+cl.ph)*0.4,cl.z,0,0,0,cl.s,cl.s*0.4,cl.s*0.7),pal.cloud,a*0.5);
+    drawUnlit(M4.compose(cl.x+cl.s*0.5,cl.y+0.3,cl.z-cl.s*0.3,0,0,0,cl.s*0.6,cl.s*0.3,cl.s*0.5),pal.cloud,a*0.4);
+  }
+}
+
+/* unlit (particles / blobs / clouds) */
+let _unlitU=null;
+function useUnlit(){ const P=GLR.progs.unlit; GLR.gl.useProgram(P.p); _unlitU=P.u; return P; }
+function drawUnlit(model,color,alpha){
+  const gl=GLR.gl,u=_unlitU;
+  gl.uniformMatrix4fv(u.uModel,false,model);
+  gl.uniform4f(u.uTint,color[0],color[1],color[2],alpha);
+  gl.bindVertexArray(GLR.meshes.unlitCube.vao);
+  gl.drawElements(gl.TRIANGLES,GLR.meshes.unlitCube.count,gl.UNSIGNED_SHORT,0);
+}
+function drawBlob(x,y,z,r,alpha){
+  const gl=GLR.gl,u=_unlitU;
+  gl.uniformMatrix4fv(u.uModel,false,M4.compose(x,y,z,0,0,0,r,1,r));
+  gl.uniform4f(u.uTint,0.02,0.02,0.05,alpha);
+  gl.bindVertexArray(GLR.meshes.blob.vao);
+  gl.drawElements(gl.TRIANGLES,GLR.meshes.blob.count,gl.UNSIGNED_SHORT,0);
+}
+function drawParticles(){
+  for(const p of particles){
+    const s=p.size*(0.5+0.5*(p.life/p.max));
+    const a=clamp(p.life/p.max,0,1);
+    drawUnlit(M4.compose(p.x,p.y,p.z,p.spin,p.spin*0.7,0,s,s,s),p.color,a);
+  }
+}
+
+/* ---------------- camera ---------------- */
+function updateCamera(dt,st,hx,hy,hz){
+  // smooth target toward hero chest
+  const tx=hx, ty=hy+1.0, tz=hz;
+  const k=1-Math.pow(0.0015,dt);
+  cam.target[0]=lerp(cam.target[0],tx,k);
+  cam.target[1]=lerp(cam.target[1],ty,k);
+  cam.target[2]=lerp(cam.target[2],tz,k);
+  const cp=Math.cos(cam.pitch), sp=Math.sin(cam.pitch);
+  let ox=Math.sin(cam.yaw)*cp*cam.dist, oy=sp*cam.dist, oz=Math.cos(cam.yaw)*cp*cam.dist;
+  // camera collision: ray from target toward desired pos, pull in if it hits a solid
+  let dist=cam.dist;
+  const dir=[ox,oy,oz]; const dl=Math.hypot(dir[0],dir[1],dir[2]); dir[0]/=dl;dir[1]/=dl;dir[2]/=dl;
+  const hit=raySolids(cam.target[0],cam.target[1],cam.target[2],dir[0],dir[1],dir[2],cam.dist);
+  if(hit<dist)dist=Math.max(2.2,hit-0.4);
+  // shake
+  let sx=0,sy=0;
+  if(cam.shake>0){ sx=(Math.random()-0.5)*cam.shake*0.5; sy=(Math.random()-0.5)*cam.shake*0.5; }
+  cam.camPos[0]=cam.target[0]+dir[0]*dist+sx;
+  cam.camPos[1]=cam.target[1]+dir[1]*dist+sy;
+  cam.camPos[2]=cam.target[2]+dir[2]*dist;
+}
+function raySolids(ox,oy,oz,dx,dy,dz,maxt){
+  // ray vs solid AABBs (blocks + movers); returns nearest t or maxt
+  let best=maxt;
+  const S=G.sim.S, L=LEVELS[G.level];
+  const boxes=[];
+  for(let i=0;i<L.blocks.length;i++){
+    const b=L.blocks[i]; const kind=b.kind||"ground";
+    if(kind==="crumble"&&S.crumble[i].gone)continue;
+    boxes.push(b.min,b.max);
+  }
+  for(let i=0;i<L.movers.length;i++){ const m=L.movers[i],c=S.movers[i],s=m.size;
+    boxes.push([c.x-s[0]/2,c.y-s[1]/2,c.z-s[2]/2],[c.x+s[0]/2,c.y+s[1]/2,c.z+s[2]/2]); }
+  for(let i=0;i<boxes.length;i+=2){
+    const mn=boxes[i],mx=boxes[i+1];
+    let t0=0,t1=best;
+    for(let a=0;a<3;a++){
+      const o=[ox,oy,oz][a], d=[dx,dy,dz][a];
+      if(Math.abs(d)<1e-8){ if(o<mn[a]||o>mx[a]){t0=1e9;break;} continue; }
+      let ta=(mn[a]-o)/d, tb=(mx[a]-o)/d;
+      if(ta>tb){const tmp=ta;ta=tb;tb=tmp;}
+      t0=Math.max(t0,ta); t1=Math.min(t1,tb);
+      if(t0>t1){t0=1e9;break;}
+    }
+    if(t0<best)best=t0;
+  }
+  return best;
+}
+
+/* ---------------- main render ---------------- */
+function render(proj,view,st,hx,hy,hz){
+  const gl=GLR.gl, pal=PALETTES[G.level];
+  // ---- shadow pass ----
+  const lightDir=pal.lightDir;
+  const center=[hx,hy+0.5,hz];
+  const eye=[center[0]+lightDir[0]*46, center[1]+lightDir[1]*46, center[2]+lightDir[2]*46];
+  const lv=M4.mul(M4.ortho(-20,20,-20,20,1,110), M4.lookAt(eye,center,[0,1,0]));
+  if(GLR.shadow.complete){
+    gl.bindFramebuffer(gl.FRAMEBUFFER,GLR.shadow.fbo);
+    gl.viewport(0,0,GLR.shadow.size,GLR.shadow.size);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    const P=GLR.progs.shadow; gl.useProgram(P.p);
+    gl.uniformMatrix4fv(P.u.uLightVP,false,lv);
+    gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(2,4);
+    // static
+    if(staticMesh){ gl.uniformMatrix4fv(P.u.uModel,false,_ident); gl.bindVertexArray(staticMesh.vao); gl.drawElements(gl.TRIANGLES,staticMesh.count,staticMesh.itype,0); }
+    // dynamic casters
+    const cube=GLR.meshes.litCube;
+    const casters=[];
+    // hero (bounding box approximating body+head)
+    casters.push([M4.compose(hx,hy+0.6,hz,G.heroAnim.yaw,0,0,0.8,1.2,0.8),cube]);
+    for(let i=0;i<G.sim.S.enemies.length;i++){const e=G.sim.S.enemies[i];if(e.alive)casters.push([M4.compose(e.x,e.y+0.45,e.z,0,0,0,0.9,0.95,0.9),cube]);}
+    for(const sp of springBlocks){const w=sp.mx[0]-sp.mn[0],d=sp.mx[2]-sp.mn[2];casters.push([M4.compose((sp.mn[0]+sp.mx[0])/2,(sp.mn[1]+sp.mx[1])/2,(sp.mn[2]+sp.mx[2])/2,0,0,0,w,sp.mx[1]-sp.mn[1],d),cube]);}
+    for(const cb of crumbleBlocks){if(G.sim.S.crumble[cb.i].gone)continue;const b=LEVELS[G.level].blocks[cb.i];casters.push([M4.compose((b.min[0]+b.max[0])/2,(b.min[1]+b.max[1])/2,(b.min[2]+b.max[2])/2,0,0,0,b.max[0]-b.min[0],b.max[1]-b.min[1],b.max[2]-b.min[2]),cube]);}
+    for(let i=0;i<LEVELS[G.level].movers.length;i++){const m=LEVELS[G.level].movers[i],c=G.sim.S.movers[i];casters.push([M4.compose(c.x,c.y,c.z,0,0,0,m.size[0],m.size[1],m.size[2]),cube]);}
+    for(const cs of casters){ gl.uniformMatrix4fv(P.u.uModel,false,cs[0]); gl.bindVertexArray(cs[1].vao); gl.drawElements(gl.TRIANGLES,cs[1].count,cs[1].itype,0); }
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+  }
+  // ---- main pass ----
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  gl.viewport(0,0,gl.drawingBufferWidth,gl.drawingBufferHeight);
+  gl.clearColor(pal.fog[0],pal.fog[1],pal.fog[2],1);
+  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  // sky
+  {
+    const P=GLR.progs.sky; gl.useProgram(P.p);
+    gl.depthMask(false);
+    gl.uniform3f(P.u.uTop,pal.skyTop[0],pal.skyTop[1],pal.skyTop[2]);
+    gl.uniform3f(P.u.uHorizon,pal.skyHorizon[0],pal.skyHorizon[1],pal.skyHorizon[2]);
+    gl.uniform3f(P.u.uSun,pal.sun[0],pal.sun[1],pal.sun[2]);
+    gl.uniform3f(P.u.uCloud,pal.cloud[0],pal.cloud[1],pal.cloud[2]);
+    gl.uniform3f(P.u.uSunPos,pal.sunPos[0],pal.sunPos[1],0);
+    gl.uniform1f(P.u.uTime,G.time);
+    gl.uniform1f(P.u.uAspect,gl.drawingBufferWidth/Math.max(1,gl.drawingBufferHeight));
+    gl.bindVertexArray(GLR.emptyVao);
+    gl.drawArrays(gl.TRIANGLES,0,3);
+    gl.depthMask(true);
+  }
+  // lit scene
+  useMain();
+  setMainCommon(proj,view,lv,pal,cam.camPos);
+  gl.activeTexture(gl.TEXTURE0);
+  if(GLR.shadow.complete) gl.bindTexture(gl.TEXTURE_2D,GLR.shadow.tex);
+  if(staticMesh) drawLit(staticMesh,_ident,[1,1,1],0);
+  drawSprings();
+  drawCrumbles();
+  drawMovers();
+  drawGoal();
+  drawCoins();
+  drawEnemies(st);
+  drawHero(hx,hy,hz,st);
+  // ---- unlit pass (clouds, blobs, particles) ----
+  useUnlit();
+  gl.uniformMatrix4fv(_unlitU.uProj,false,proj);
+  gl.uniformMatrix4fv(_unlitU.uView,false,view);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+  gl.depthMask(false);
+  gl.disable(gl.CULL_FACE);
+  drawClouds(G.lastDt);
+  // blob shadows under hero & enemies
+  const gy=groundHeightBelow(hx,hz,hy);
+  drawBlob(hx,gy+0.02,hz,0.55,clamp(0.5-(hy-gy)*0.05,0.12,0.5));
+  for(let i=0;i<G.sim.S.enemies.length;i++){const e=G.sim.S.enemies[i];if(!e.alive)continue;const ey=groundHeightBelow(e.x,e.z,e.y);drawBlob(e.x,ey+0.02,e.z,0.5,0.3);}
+  drawParticles();
+  gl.depthMask(true);
+  gl.enable(gl.CULL_FACE);
+  gl.disable(gl.BLEND);
+  gl.bindVertexArray(null);
+}
+function groundHeightBelow(x,z,y){
+  // highest solid top below y at (x,z); default to a low value
+  let best=-30;
+  const S=G.sim.S,L=LEVELS[G.level];
+  const test=(mn,mx)=>{ if(x>=mn[0]&&x<=mx[0]&&z>=mn[2]&&z<=mx[2]&&mx[1]<=y+0.6){ if(mx[1]>best)best=mx[1]; } };
+  for(let i=0;i<L.blocks.length;i++){const b=L.blocks[i];const kind=b.kind||"ground";
+    if(kind==="crumble"&&S.crumble[i].gone)continue; test(b.min,b.max);}
+  for(let i=0;i<L.movers.length;i++){const m=L.movers[i],c=S.movers[i],s=m.size;
+    test([c.x-s[0]/2,c.y-s[1]/2,c.z-s[2]/2],[c.x+s[0]/2,c.y+s[1]/2,c.z+s[2]/2]);}
+  return best;
+}
+
+/* ---------------- hero animation update ---------------- */
+function updateHeroAnim(dt,st){
+  const a=G.heroAnim;
+  a.onGround=st.onGround;
+  const speed=Math.hypot(st.vx,st.vz);
+  // facing
+  if(speed>0.4){ const target=Math.atan2(st.vx,st.vz); let d=target-a.yaw;
+    while(d>Math.PI)d-=Math.PI*2; while(d<-Math.PI)d+=Math.PI*2; a.yaw+=d*Math.min(1,dt*14); }
+  // run phase
+  if(st.onGround&&speed>0.6) a.runPhase+=dt*speed*2.4; else a.runPhase+=dt*2;
+  // landing squash
+  if(a.land>0)a.land=Math.max(0,a.land-dt*4.5);
+  const landCurve=Math.sin(a.land*Math.PI);
+  // spring stretch
+  if(a.spring>0)a.spring=Math.max(0,a.spring-dt*3.5);
+  const springCurve=Math.sin(a.spring*Math.PI);
+  a.squash=1-0.32*landCurve+0.25*springCurve;
+  // blink: eyes shut for a brief moment each cycle
+  a.blinkT-=dt;
+  if(a.blinkT<=0)a.blinkT=2.2+Math.random()*3.2;
+  a.blink = a.blinkT<0.13 ? 0.12 : 1;
+  // spring compress decay
+  for(const k in G.springComp){ G.springComp[k]=Math.max(0,G.springComp[k]-dt*3); }
+}
+
+/* ---------------- UI ---------------- */
+function fmtTime(t){ const m=Math.floor(t/60),s=Math.floor(t%60); return m+":"+(s<10?"0":"")+s; }
+function updateHUD(){
+  DOM.coinCount.textContent=G.sim.S.coins;
+  DOM.timeText.textContent=fmtTime(G.playTime);
+  updateLives();
+}
+function updateLives(){
+  const lives=G.sim?G.sim.S.lives:3;
+  let html="";
+  for(let i=0;i<3;i++) html+=`<div class="heart${i<lives?"":" lost"}"></div>`;
+  DOM.livesPill.innerHTML=html;
+}
+let _coinBumpT=0;
+function bumpCoins(){ DOM.coinPill.classList.remove("bump"); void DOM.coinPill.offsetWidth; DOM.coinPill.classList.add("bump"); }
+let _toastT=null;
+function toast(msg){ DOM.toast.textContent=msg; DOM.toast.classList.add("show"); clearTimeout(_toastT); _toastT=setTimeout(()=>DOM.toast.classList.remove("show"),1600); }
+function showScreen(name){
+  DOM.title.classList.toggle("hidden",name!=="title");
+  DOM.clear.classList.toggle("hidden",name!=="clear");
+  DOM.over.classList.toggle("hidden",name!=="over");
+  DOM.hud.classList.toggle("hidden",!(name==="play"||name==="clear"));
+}
+function setHint(txt){ DOM.hint.innerHTML=txt; DOM.hint.style.opacity=txt?0.85:0; }
+
+/* ---------------- state machine ---------------- */
+function loadLevel(n){
+  G.level=n;
+  G.sim=createSim(n);
+  buildLevelVisuals(n);
+  particles.length=0;
+  G.springComp={};
+  const st=G.sim.S.hero;
+  // face the goal so "W" always progresses toward it; camera sits behind the hero
+  const g=LEVELS[n].goal;
+  const faceYaw=Math.atan2(g[0]-st.x, g[2]-st.z);
+  G.heroAnim={yaw:faceYaw,runPhase:0,land:0,spring:0,blink:1,blinkT:2,squash:1,onGround:true};
+  G.rp=[st.x,st.y,st.z]; G.rc=G.rp.slice();
+  cam.target=[st.x,st.y+1,st.z];
+  cam.yaw=faceYaw+Math.PI; cam.pitch=0.46; cam.dist=9.6; cam.shake=0; G.flash=0;
+  G.playTime=0; G.acc=0;
+  updateLives();
+}
+function startLevel(n){
+  loadLevel(n);
+  G.phase="play"; G.clockRunning=true; G.started=true;
+  showScreen("play");
+  AudioEng.unlock&&AudioEng.unlock();
+  AudioEng.startMusic();
+  setHint(n===0?"<b>WASD</b> move · <b>Space</b> jump (twice = double jump) · drag to look · <b>R</b> restart · <b>M</b> mute"
+             :"Reach the goal! Ride the ferry, bounce the springs, hop the crumbling path.");
+  clearTimeout(G._hintT); G._hintT=setTimeout(()=>setHint(""),7000);
+  fadePulse();
+}
+function showTitle(){
+  G.phase="title"; G.clockRunning=false;
+  loadLevel(0);
+  showScreen("title");
+  setHint("");
+}
+function onWin(){
+  G.phase="clear"; G.clockRunning=false;
+  AudioEng.sfx("fanfare");
+  const g=LEVELS[G.level].goal;
+  for(let i=0;i<3;i++) setTimeout(()=>spawnBurst(g[0],g[1]+1,g[2],26,{color:[1,0.85,0.3],color2:[0.5,0.9,1],speed:5,up:5,life:1.2,size:0.14,grav:6,spread:2}),i*140);
+  const coins=G.sim.S.coins, total=LEVELS[G.level].coins.length;
+  if(G.level===0){
+    DOM.clearTitle.textContent="LEVEL CLEAR!";
+    DOM.clearStats.innerHTML=`coins ${coins}/${total} &nbsp;·&nbsp; time ${fmtTime(G.playTime)}`;
+    DOM.clearNext.innerHTML="press <kbd>enter</kbd> for Level 2 · Sunset Spire";
+  } else {
+    DOM.clearTitle.textContent="YOU WIN! ★";
+    DOM.clearStats.innerHTML="Sunset Spire conquered — coins "+coins+"/"+total+" · time "+fmtTime(G.playTime);
+    DOM.clearNext.innerHTML="press <kbd>enter</kbd> for the title · <kbd>R</kbd> to replay";
+  }
+  showScreen("clear");
+  setTimeout(()=>AudioEng.stopMusic(),1200);
+}
+function advanceAfterClear(){
+  AudioEng.sfx("ui");
+  if(G.level===0) startLevel(1);
+  else showTitle();
+}
+function onGameOver(){
+  G.phase="over"; G.clockRunning=false;
+  AudioEng.sfx("death");
+  DOM.overStats.innerHTML="You reached the end of your lives.";
+  showScreen("over");
+  AudioEng.stopMusic();
+}
+function fadePulse(){ G.fadeT=1; }
+
+/* ---------------- main loop ---------------- */
+function stepSim(input){
+  const prev=snapshot();
+  const h=G.sim.S.hero; G.rp=[h.x,h.y,h.z];
+  G.sim.step(input);
+  const h2=G.sim.S.hero; G.rc=[h2.x,h2.y,h2.z];
+  syncEvents(prev);
+}
+function frame(now){
+  requestAnimationFrame(frame);
+  if(!G.last)G.last=now;
+  let dt=(now-G.last)/1000; G.last=now;
+  if(dt>0.1)dt=0.1;
+  G.time=(G.time||0)+dt;
+  G.lastDt=dt;
+  const STEP=1/60;
+  if(G.phase==="play"&&G.clockRunning){
+    G.acc+=dt; G.playTime+=dt;
+    let n=0;
+    const inp=worldInput();
+    while(G.acc>=STEP&&n<6){ stepSim(inp); G.acc-=STEP; n++; }
+    G.alpha=G.acc/STEP;
+  } else {
+    G.alpha=1;
+  }
+  // interpolate hero render position
+  const al=G.alpha;
+  const hx=lerp(G.rp[0],G.rc[0],al), hy=lerp(G.rp[1],G.rc[1],al), hz=lerp(G.rp[2],G.rc[2],al);
+  const st={x:hx,y:hy,z:hz,vx:G.sim.S.hero.vx,vy:G.sim.S.hero.vy,vz:G.sim.S.hero.vz,onGround:G.sim.S.hero.onGround};
+  updateHeroAnim(dt,st);
+  updateParticles(dt);
+  updateCamera(dt,st,hx,hy,hz);
+  if(cam.shake>0)cam.shake=Math.max(0,cam.shake-dt*1.6);
+  if(G.flash>0)G.flash=Math.max(0,G.flash-dt*2);
+  // render
+  const gl=GLR.gl;
+  const aspect=gl.drawingBufferWidth/Math.max(1,gl.drawingBufferHeight);
+  const proj=M4.persp(0.9,aspect,0.1,300);
+  const view=M4.lookAt(cam.camPos,cam.target,[0,1,0]);
+  if(GLR.ok&&G.sim) render(proj,view,st,hx,hy,hz);
+  // fade overlay: damage flash (red) + level-start transition (black), both driven here
+  let fa=0, fr=255, fg=90, fb=90;
+  if(G.flash>0){ fa=Math.min(0.6,G.flash); fg=fb=Math.floor(90*(1-G.flash)); }
+  if(G.fadeT>0){ G.fadeT=Math.max(0,G.fadeT-dt*2.4); if(G.fadeT>fa){ fa=G.fadeT*0.85; fr=0;fg=0;fb=0; } }
+  DOM.fade.style.opacity="1";
+  DOM.fade.style.background=`rgba(${fr},${fg},${fb},${fa.toFixed(3)})`;
+  if(G.phase==="play")updateHUD();
+}
+
+/* ---------------- window.game hook ---------------- */
+function makeHook(){
+  const game={
+    get solution(){ return SOLUTIONS[game.level]; },
+    solutions:SOLUTIONS,
+    get level(){ return G.level; },
+    load(n){ n=(n|0); loadLevel(n); G.phase="play"; G.clockRunning=false; showScreen("play"); return game.state(); },
+    step(ticks,input){
+      input=input||{};
+      const inp={x:input.x||0,z:input.z||0,jump:!!input.jump};
+      ticks=Math.max(0,ticks|0);
+      for(let i=0;i<ticks;i++){ if(G.sim.S.status!=="playing")break; stepSim(inp); }
+      G.alpha=1;
+      return game.state();
+    },
+    state(){
+      const s=G.sim.state();
+      return {tick:s.tick,x:s.x,y:s.y,z:s.z,vx:s.vx,vy:s.vy,vz:s.vz,onGround:s.onGround,
+              coins:s.coins,lives:s.lives,status:s.status,movers:s.movers};
+    },
+    resume(){ G.clockRunning=true; if(G.phase==="play"){/*running*/} AudioEng.resume(); AudioEng.startMusic(); },
+    pause(){ G.clockRunning=false; },
+    get phase(){ return G.phase; },
+  };
+  window.game=game;
+  return game;
+}
+
+/* ---------------- boot ---------------- */
+function boot(){
+  grabDOM();
+  if(!GLR.init(DOM.gl)){ document.body.innerHTML="<p style='color:#fff;padding:40px;font:16px sans-serif'>WebGL2 is required to play SKYWARD.</p>"; return; }
+  bindInput();
+  makeHook();
+  // level select buttons
+  DOM.title.querySelectorAll(".lvbtn").forEach(b=>{
+    b.addEventListener("click",()=>{ AudioEng.resume(); AudioEng.unlock&&AudioEng.unlock(); AudioEng.sfx("ui"); startLevel(parseInt(b.dataset.level,10)); });
+  });
+  // first gesture unlocks audio
+  const unlock=()=>{ AudioEng.unlock&&AudioEng.unlock(); };
+  window.addEventListener("pointerdown",unlock,{once:true});
+  window.addEventListener("keydown",unlock,{once:true});
+  // resize
+  const resize=()=>{ const dpr=Math.min(window.devicePixelRatio||1,2); GLR.resize(window.innerWidth,window.innerHeight,dpr); };
+  window.addEventListener("resize",resize); resize();
+  showTitle();
+  requestAnimationFrame(frame);
+}
+if(document.readyState==="loading") document.addEventListener("DOMContentLoaded",boot);
+else boot();
+
+})();
+
+</script>
+</body>
+</html>

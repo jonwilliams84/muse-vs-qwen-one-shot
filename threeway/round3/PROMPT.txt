@@ -1,0 +1,33 @@
+Build a real-time black hole you can fly around, and drop a probe into. One file, index.html, plain JavaScript and WebGL2, no libraries, no external files, no network. It must work when opened straight from disk.
+
+UNITS
+1. A non-rotating (Schwarzschild) black hole with mass M = 1 and G = c = 1. All lengths and times are in units of M. The event horizon is at r = 2.
+
+PICTURE
+2. Trace a light path for every pixel through curved space, on the graphics card. Do not fake it with a lens texture or a black disc.
+3. A star background that bends round the hole, with stars, a faint galaxy band and nebula colour, all generated in code.
+4. A glowing gas disc in the plane y = 0, from r = 6 to r = 20, turning in the right direction and at the right speed for circular orbits, hotter and brighter towards the inside, with swirling detail. The gas moving towards the viewer is brighter and bluer, the gas moving away dimmer and redder. The far side of the disc must appear bent up over the top of the hole and under it.
+5. Smooth: at least 30 frames a second at 1280 by 720 on a laptop graphics chip. Lower the resolution while moving if you need to.
+
+CONTROLS
+6. Drag to orbit, wheel to move closer or further, from r = 5 to r = 60. The first view is the most cinematic one you can find. After 5 seconds with no input the camera drifts slowly by itself.
+7. Key D shows or hides the disc. Key G shows a grid of light paths: about 20 rays passing the hole, drawn so you can see which escape and which are captured.
+8. Key P drops a probe from rest at r = 12. Show two clocks: the probe's own time and the time far away. The probe's light turns redder and fades as it nears the horizon, and in far-away time it never gets there. Its own clock stops at the time it crosses.
+9. A small, well-designed panel shows the distance, the frame rate and the keys.
+
+TEST HOOK
+10. Expose window.hole with:
+    - deflection(b): the total angle in radians by which a light ray from far away is bent when it passes with impact parameter b. Return null if the ray falls in.
+    - orbit(r): for a circular orbit at radius r, {period, clock}. period is the far-away time for one turn. clock is how fast a clock on that orbit runs compared with one far away, from 0 to 1.
+    - fall(r0): the time on the probe's own clock from rest at r0 to the horizon.
+    - view({r, elevation, disc}): puts the camera at distance r, elevation in degrees above the disc's plane, looking straight at the hole, stops the drift, sets disc to true or false, draws one full-resolution frame and returns the vertical field of view in degrees.
+    Work these out properly. Do not look them up in a table.
+
+HOW IT IS MARKED
+11. The numbers from the hook are compared with exact physics, to 1 part in 200.
+12. With the disc hidden, the size of the black shadow is measured on screen from three distances and compared with what a camera hovering at that distance would see, to 4 parts in 100. Nothing may cover the hole.
+13. With the disc shown at elevation 8, the two sides are compared for brightness, and light must appear above and below the shadow.
+14. Every key and the mouse are used for real, and the frame rate is measured.
+15. A person judges how good it looks and how it feels to use.
+
+When everything above is true, stop.

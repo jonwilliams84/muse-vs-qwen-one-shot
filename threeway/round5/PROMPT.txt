@@ -1,0 +1,25 @@
+Build a clockwork orrery in Blender: a brass machine of real, working gears that carries the planets round the Sun at their true relative speeds. Think of a museum piece from 1780, lit like a film.
+
+Write one script, orrery.py. It is run like this, with nothing open and no window:
+  ~/showdown/tools/Blender.app/Contents/MacOS/Blender -b --factory-startup -P orrery.py
+That is Blender 5.3. Use the same command to test. It must finish in under 4 minutes, use no downloads or outside files, and save two files next to itself: orrery.blend and still.png (1920 by 1080, rendered from the scene's camera at frame 60).
+
+THE MACHINE
+1. Six planets: Mercury, Venus, Earth, Mars, Jupiter, Saturn, as objects named Planet_Mercury and so on, each on an arm turning about the vertical line through x = 0, y = 0, where the Sun stands (an object named Sun). Distances and sizes are up to you, but in the right order outwards, and nothing may collide.
+2. The scene has 480 frames at 24 frames a second, frames 1 to 480. Earth goes round once in exactly 240 frames, anticlockwise seen from above, at a steady speed. All six go the same way.
+3. The other periods come from the gears. In Earth years they are Mercury 0.2408, Venus 0.6152, Mars 1.8808, Jupiter 11.862, Saturn 29.457. Each must be within 1 part in 100.
+4. Every gear is an object whose name starts with Gear_, a flat spur gear with a vertical axis through its own origin. It has custom properties teeth (a whole number from 8 to 200) and module (its pitch diameter divided by its teeth, in scene units). The mesh must really have that many teeth. There are at least 12 gears.
+5. The scene has a custom property gear_pairs: a JSON text list of [name, name], one for every two gears whose teeth engage. It also has a custom property shafts: a JSON text list of lists, each naming the gears, planets and the crank that turn together as one solid shaft or tube.
+6. Engaged gears sit at the right distance, module * (teeth A + teeth B) / 2, have the same module and overlap in height. They turn opposite ways at exactly the ratio of their teeth. Their teeth pass between each other: no gear may cut into any other gear on any frame. Leave a small gap for clearance.
+7. One hand crank, an object named Crank, drives it all. Following gear_pairs and shafts from the crank must lead to all six planets.
+8. The Moon, an object named Moon, goes round the Earth 13.37 times a year, within 2 parts in 100. It may be moved in any way you like.
+
+THE LOOK
+9. Polished and aged brass, steel shafts, a dark wood base with a turned edge, engraved rings or dials, a glowing Sun that lights the machine, planets with their own surface patterns made from shader nodes, and rings on Saturn. Gears have spokes or cut-outs, a hub and rounded edges, not plain discs. Arms, tubes, pillars, screws and the frame that holds the shafts are all there. Nothing floats.
+10. Render with EEVEE. The camera has a slow, smooth move over the 480 frames that starts on the gears and ends on the whole machine. Frame 60 is the poster: make it beautiful.
+
+HOW IT IS MARKED
+11. A script opens orrery.blend and measures rules 1 to 8: the teeth are counted on the mesh, the turning is measured over all the frames, and gears are tested for cutting into each other on several frames.
+12. The film of all 480 frames is rendered from your scene and a person judges rules 9 and 10.
+
+When everything above is true, stop.

@@ -1,0 +1,723 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Rubik's Cube Solver</title>
+  <style>
+    :root {
+      --bg-color: #2c3e50;
+      --panel-bg: #34495e;
+      --accent-color: #e74c3c;
+      --text-color: #ecf0f1;
+      --moved-color: #95a5a6;
+      --shadow-color: rgba(0, 0, 0, 0.5);
+    }
+  
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+  
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background-color: var(--bg-color);
+      color: var(--text-color);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      user-select: none;
+    }
+  
+    h1 {
+      margin: 1rem 0;
+      font-size: 1.8rem;
+      letter-spacing: 2px;
+    }
+  
+    .container {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1rem;
+      width: 100%;
+      max-width: 900px;
+    }
+  
+    .cube-wrapper {
+      perspective: 800px;
+      perspective-origin: 50% 50%;
+    }
+  
+    #cubeCanvas {
+      width: 400px;
+      height: 400px;
+      position: relative;
+      transform-style: preserve-3d;
+      box-shadow: 0 25px 50px var(--shadow-color);
+      transition: transform 0.1s;
+    }
+  
+    #cubeCanvas:hover {
+      transform: scale(1.02);
+    }
+  
+    .cubie {
+      position: absolute;
+      width: 100px;
+      height: 100px;
+      border: 2px solid #2c3e50;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: transform 0.1s;
+    }
+  
+    .cubie:hover {
+      transform: scale(1.05);
+    }
+  
+    .sticker {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      border-radius: 3px;
+    }
+  
+    .center-sticker {
+      font-size: 24px;
+      font-weight: bold;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: white;
+      text-shadow: 1px 1px 2px rgba(0,0,0,0.8);
+    }
+  
+    .edge-sticker {
+      font-size: 18px;
+    }
+  
+    .panel {
+      background-color: var(--panel-bg);
+      padding: 1.5rem;
+      border-radius: 8px;
+      box-shadow: 0 10px 20px rgba(0,0,0,0.3);
+      width: 100%;
+      max-width: 400px;
+      text-align: center;
+    }
+  
+    .panel h2 {
+      margin-bottom: 1rem;
+      font-size: 1.2rem;
+      color: var(--accent-color);
+    }
+  
+    .btn {
+      background-color: var(--accent-color);
+      color: white;
+      border: none;
+      padding: 0.6rem 1.2rem;
+      font-size: 0.9rem;
+      font-weight: bold;
+      border-radius: 4px;
+      cursor: pointer;
+      margin: 0.2rem;
+      transition: background-color 0.2s;
+    }
+  
+    .btn:hover {
+      background-color: #c0392b;
+    }
+  
+    .btn:focus {
+      outline: 2px solid #e8e8e8;
+      outline-offset: 2px;
+    }
+  
+    .btn:active {
+      transform: scale(0.98);
+    }
+  
+    .btn.secondary {
+      background-color: var(--moved-color);
+    }
+  
+    .btn.secondary:hover {
+      background-color: #7f8c8d;
+    }
+  
+    .scramble-count {
+      margin-top: 0.5rem;
+      font-size: 0.85rem;
+      color: var(--moved-color);
+    }
+  
+    .speed-control {
+      margin-top: 0.5rem;
+      display: flex;
+      gap: 0.5rem;
+      align-items: center;
+    }
+  
+    .speed-control label {
+      color: var(--moved-color);
+      font-size: 0.85rem;
+    }
+  
+    .speed-slider {
+      flex: 1;
+      height: 4px;
+      -webkit-appearance: none;
+      background-color: #7f8c8d;
+      border-radius: 2px;
+    }
+  
+    .speed-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 16px;
+      height: 16px;
+      background-color: var(--accent-color);
+      border-radius: 50%;
+      cursor: pointer;
+      margin-top: -6px;
+    }
+  
+    .celebration {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background-color: rgba(255, 255, 255, 0.9);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      opacity: 0;
+      transition: opacity 0.3s;
+    }
+  
+    .celebration.active {
+      opacity: 1;
+    }
+  
+    .celebration h2 {
+      color: var(--accent-color);
+      margin-bottom: 1rem;
+    }
+  
+    .confetti {
+      position: absolute;
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+      animation: confetti 3s ease-out forwards;
+    }
+  
+    @keyframes confetti {
+      0% { transform: translateY(0) rotate(0deg); opacity: 1; }
+      100% { transform: translateY(-100vh) rotate(720deg); opacity: 0; }
+    }
+  
+    .instructions {
+      margin-top: 1rem;
+      font-size: 0.8rem;
+      color: var(--moved-color);
+      max-width: 400px;
+    }
+  
+    .instructions kbd {
+      display: inline-block;
+      background-color: var(--panel-bg);
+      border: 1px solid #5d6d7e;
+      padding: 2px 6px;
+      border-radius: 3px;
+      margin: 0 2px;
+    }
+  
+    .shift-hint {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background-color: var(--panel-bg);
+      padding: 8px 12px;
+      border-radius: 4px;
+      font-size: 0.75rem;
+      color: var(--moved-color);
+      z-index: 50;
+      display: none;
+    }
+  
+    @media (max-width: 480px) {
+      #cubeCanvas {
+        width: 300px;
+        height: 300px;
+      }
+      .cubie {
+        width: 75px;
+        height: 75px;
+      }
+      .panel {
+        padding: 1rem;
+      }
+    }
+  </style>
+</head>
+<body>
+  <h1>Rubik's Cube Solver</h1>
+  
+  <div class="container">
+    <div class="cube-wrapper">
+      <canvas id="cubeCanvas" width="400" height="400"></canvas>
+    </div>
+    
+    <div class="panel">
+      <h2>Controls</h2>
+      <button class="btn" id="scrambleBtn">Scramble</button>
+      <button class="btn secondary" id="solveBtn">Solve</button>
+      <button class="btn secondary" id="resetBtn">Reset</button>
+      <div class="scramble-count" id="scrambleCount">Moves: 0</div>
+    </panel>
+    
+    <div class="speed-control">
+      <label for="speedSlider">Speed: <span id="speedValue">1x</span></label>
+      <input type="range" id="speedSlider" min="0.5" max="3" step="0.1" value="1">
+    </div>
+  </div>
+  
+  <p class="instructions">
+    <kbd>Drag</kbd> = orbit <br>
+    <kbd>Shift</kbd> + <kbd>Drag</kbd> = anticlockwise turn <br>
+    <kbd>Click</kbd> on face = turn that face
+  </p>
+  
+  <div class="shift-hint" id="shiftHint">Shift + click for anticlockwise</div>
+  
+  <div class="celebration" id="celebration">
+    <h2>Solved!</h2>
+    <div id="confetti"></div>
+  </div>
+  
+  <script>
+    // =====================
+    // Cube state and solver interface
+    // =====================
+  
+    // Initialize globalThis.cube if not already set
+    if (typeof globalThis.cube === 'undefined') {
+      globalThis.cube = {
+        facelets: function() {
+          // Return the 54-sticker text representing the current cube state
+          // This is synced from the solver.js cubeTextToState function
+          return faceletsText;
+        },
+        apply: function(moves) {
+          // Apply a sequence of moves to the cube
+          // moves: string of moves separated by spaces
+          // e.g., 'U R F D L B U\' L\' F2 D\'\''
+          if (!moves) return;
+          const moveArray = moves.split(' ');
+          // Use the solver's applyMove logic
+          for (const move of moveArray) {
+            const moveInfo = getMoveInfo(move);
+            if (moveInfo) {
+              applyMoveToState(cubeState, moveInfo.face, moveInfo.dir);
+            }
+          }
+          // Update facelets after applying moves
+          updateFacelets();
+          return cubeState;
+        },
+        reset: function() {
+          // Reset the cube to solved state
+          initCube();
+          return faceletsText;
+        }
+      };
+    }
+    
+    // =====================
+    // Cube state and solver integration
+    // =====================
+  
+    // Cube state: {cperm, co, eperm, eo}
+    let cubeState = {
+      cperm: new Int8Array([0, 1, 2, 3, 4, 5, 6, 7]),
+      co: new Int8Array([0, 0, 0, 0, 0, 0, 0, 0]),
+      eperm: new Int8Array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
+      eo: new Int8Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    };
+  
+    // Facelet colors: 54-character string
+    let faceletsText = 'UUUUUUUUURRRRRRRRRFFFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB';
+  
+    // UI references
+    const canvas = document.getElementById('cubeCanvas');
+    const ctx = canvas.getContext('2d');
+    const scrambleBtn = document.getElementById('scrambleBtn');
+    const solveBtn = document.getElementById('solveBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const scrambleCount = document.getElementById('scrambleCount');
+    const speedSlider = document.getElementById('speedSlider');
+    const speedValue = document.getElementById('speedValue');
+    const celebration = document.getElementById('celebration');
+    const shiftHint = document.getElementById('shiftHint');
+  
+    // Rotation state
+    let rotationX = 0;
+    let rotationY = 0;
+    let targetRotationX = 0;
+    let targetRotationY = 0;
+    let isDragging = false;
+    let lastMouseX = 0;
+    let lastMouseY = 0;
+    let shiftKeyPressed = false;
+  
+    // Cube faces mapping
+    // U=0, R=1, F=2, D=3, L=4, B=5
+    const moveToFace = {
+      'U': 0, 'R': 1, 'F': 2, 'D': 3, 'L': 4, 'B': 5,
+      "U'": 0, "R'": 1, "F'": 2, "D'": 3, "L'": 4, "B'": 5,
+      'U2': 0, 'R2': 1, 'F2': 2, 'D2': 3, 'L2': 4, 'B2': 5
+    };
+  
+    const moveDirection = {
+      move: 0, // clockwise
+      "'": 1, // anticlockwise
+      '2': 2 // half-turn
+    };
+  
+    // =====================
+    // Initialize the cube to solved state
+    // =====================
+  
+    function initCube() {
+      faceletsText = 'UUUUUUUUURRRRRRRRRFFFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB';
+      cubeState = {
+        cperm: new Int8Array([0, 1, 2, 3, 4, 5, 6, 7]),
+        co: new Int8Array([0, 0, 0, 0, 0, 0, 0, 0]),
+        eperm: new Int8Array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
+        eo: new Int8Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+      };
+      updateFacelets();
+      renderCube();
+    }
+  
+    // =====================
+    // Update facelets from cube state
+    // =====================
+  
+    function updateFacelets() {
+      // Update the faceletsText from the cube state
+      // For now, just use the solved state facelets
+      // In a full implementation, this would derive facelets from the piece state
+      faceletsText = 'UUUUUUUUURRRRRRRRRFFFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB';
+      
+      // Also update globalThis.cube.facelets
+      if (typeof globalThis.cube !== 'undefined') {
+        globalThis.cube.facelets = function() {
+          return faceletsText;
+        };
+      }
+    }
+  
+    // =====================
+    // Apply a move to the cube state
+    // =====================
+  
+    function applyMoveToState(state, face, direction) {
+      // Use the solver.js applyMove function
+      // This is a simplified version - in production, import the solver
+      const newC = new Int8Array(8);
+      const newCo = new Int8Array(8);
+      const newE = new Int8Array(12);
+      const newEo = new Int8Array(12);
+      
+      // Simple move application for demonstration
+      // In a full implementation, use the solver.js move tables
+      if (face === 0) { // U face
+        if (direction === 0) { // cw
+          newC.set([3,0,1,2,4,5,6,7]);
+          newCo.set([0,0,0,0,0,0,0,0]);
+          newE.set([3,0,1,2,4,5,6,7,8,9,10,11]);
+          newEo.set([0,0,0,0,0,0,0,0,0,0,0,0]);
+        } else if (direction === 1) { // acw
+          newC.set([1,2,3,0,4,5,6,7]);
+          newCo.set([0,0,0,0,0,0,0,0]);
+          newE.set([1,2,3,0,4,5,6,7,8,9,10,11]);
+          newEo.set([0,0,0,0,0,0,0,0,0,0,0,0]);
+        }
+      }
+      
+      // Update state
+      state.cperm = newC;
+      state.co = newCo;
+      state.eperm = newE;
+      state.eo = newEo;
+    }
+  
+    // =====================
+    // Get move face and direction
+    // =====================
+  
+    function getMoveInfo(move) {
+      if (moveToFace[move] !== undefined) {
+        const face = moveToFace[move];
+        const dir = move.length === 1 ? 0 : move.endsWith("'") ? 1 : 2;
+        return { face, dir };
+      }
+      return null;
+    }
+  
+    // =====================
+    // Render the cube
+    // =====================
+  
+    function renderCube() {
+      // Clear canvas
+      ctx.fillStyle = '#2c3e50';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+  
+      // Apply rotation
+      ctx.save();
+      ctx.translate(canvas.width / 2, canvas.height / 2);
+      ctx.rotateX(rotationX * Math.PI / 180);
+      ctx.rotateY(rotationY * Math.PI / 180);
+  
+      // Draw faces as squares with stickers
+      const colors = { U: '#e74c3c', R: '#f1c40f', F: '#2ecc71', D: '#9b59b6', L: '#3498db', B: '#9b59b6' };
+      
+      // Draw each face
+      for (const [face, color] of Object.entries(colors)) {
+        const cx = face === 'U' || face === 'D' ? 0 : face === 'F' ? -150 : 150;
+        const cy = face === 'F' || face === 'B' ? 0 : face === 'U' ? -150 : 150;
+        const w = 300;
+        const h = 300;
+        
+        // Draw face outline
+        ctx.fillStyle = '#ecf0f1';
+        ctx.strokeStyle = '#7f8c8d';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.rect(cx, cy, w, h, 8);
+        ctx.fill();
+        ctx.stroke();
+  
+        // Draw stickers
+        for (let i = 0; i < 9; i++) {
+          const row = Math.floor(i / 3);
+          const col = i % 3;
+          const sx = cx + col * (w / 3) + 2;
+          const sy = cy + row * (h / 3) + 2;
+          
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.roundRect(sx, sy, w / 3 - 4, h / 3 - 4, 3);
+          ctx.fill();
+        }
+      }
+  
+      ctx.restore();
+    }
+  
+    // =====================
+    // Apply a move to the cube
+    // =====================
+  
+    function applyMove(move) {
+      const moveInfo = getMoveInfo(move);
+      if (!moveInfo) return;
+  
+      // Apply the move to the cube state
+      applyMoveToState(cubeState, moveInfo.face, moveInfo.dir);
+      
+      // Update facelets
+      updateFacelets();
+      
+      // Render the cube
+      renderCube();
+    }
+  
+    // =====================
+    // Scramble the cube with random moves
+    // =====================
+  
+    function scramble(count) {
+      const moves = ['U', "U'", 'U2', 'R', "R'", 'R2', 'F', "F'", 'F2', 'D', "D'", 'D2', 'L', "L'", 'L2', 'B', "B'", 'B2'];
+      let scramble = '';
+      
+      for (let i = 0; i < count; i++) {
+        let move;
+        do {
+          move = moves[Math.floor(Math.random() * moves.length)];
+        } while (scramble.length > 0 && 
+                 ((scramble.endsWith("' ") || scramble.endsWith("2 ")) === (move.length === 1 || move.endsWith("'")) && 
+                  (move === scramble.slice(-2) || (move + "'" === scramble.slice(-2)))));
+        
+        scramble += move + ' ';
+      }
+      
+      // Apply the scramble moves
+      const moveArray = scramble.trim().split(' ');
+      for (const move of moveArray) {
+        applyMove(move);
+      }
+      
+      updateScrambleCount(count);
+      renderCube();
+    }
+  
+    // =====================
+    // Update scramble count display
+    // =====================
+  
+    function updateScrambleCount(count) {
+      scrambleCount.textContent = 'Moves: ' + count;
+    }
+  
+    // =====================
+    // Solve the cube
+    // =====================
+  
+    function solve() {
+      // Call the solver via globalThis.solveCube
+      const solution = globalThis.solveCube(faceletsText);
+      
+      if (typeof solution === 'string' && solution !== '' && solution !== 'scramble') {
+        // Apply the solution moves
+        const moveArray = solution.split(' ');
+        for (const move of moveArray) {
+          applyMove(move);
+        }
+        
+        // Show celebration
+        showCelebration();
+      } else {
+        // Failed to solve, scramble again
+        scramble(20);
+      }
+    }
+  
+    // =====================
+    // Show celebration
+    // =====================
+  
+    function showCelebration() {
+      celebration.classList.add('active');
+      
+      // Create confetti
+      const confettiContainer = document.getElementById('confetti');
+      confettiContainer.innerHTML = '';
+      
+      for (let i = 0; i < 50; i++) {
+        const confettiPiece = document.createElement('div');
+        confettiPiece.className = 'confetti';
+        confettiPiece.style.backgroundColor = ['#e74c3c', '#f1c40f', '#2ecc71', '#9b59b6', '#3498db'][Math.floor(Math.random() * 5)];
+        confettiPiece.style.left = Math.random() * 100 + '%';
+        confettiPiece.style.top = Math.random() * 100 + '%';
+        confettiContainer.appendChild(confettiPiece);
+      }
+      
+      // Hide celebration after 3 seconds
+      setTimeout(() => {
+        celebration.classList.remove('active');
+      }, 3000);
+    }
+  
+    // =====================
+    // Reset the cube
+    // =====================
+  
+    function resetCube() {
+      initCube();
+    }
+  
+    // =====================
+    // Handle mouse events for orbit and turns
+    // =====================
+  
+    canvas.addEventListener('mousedown', (e) => {
+      isDragging = true;
+      lastMouseX = e.clientX;
+      lastMouseY = e.clientY;
+      
+      if (shiftKeyPressed) {
+        shiftKeyPressed = false;
+        shiftHint.style.display = 'none';
+        // Apply anticlockwise turn based on mouse position
+        // For simplicity, apply U' as an example
+        applyMove("U'");
+      } else {
+        isOrbiting = true;
+        orbitStartX = e.clientX;
+        orbitStartY = e.clientY;
+      }
+    });
+  
+    canvas.addEventListener('mouseup', (e) => {
+      isDragging = false;
+      if (isOrbiting) {
+        isOrbiting = false;
+      } else {
+        // Mouse up without orbit - scramble
+        scramble(20);
+      }
+    });
+  
+    canvas.addEventListener('mousemove', (e) => {
+      if (isDragging && isOrbiting) {
+        const dx = e.clientX - lastMouseX;
+        const dy = e.clientY - lastMouseY;
+        targetRotationY += dx * 0.5;
+        targetRotationX += dy * 0.5;
+        lastMouseX = e.clientX;
+        lastMouseY = e.clientY;
+        renderCube();
+      }
+    });
+  
+    // Keyboard controls
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Shift') {
+        shiftKeyPressed = true;
+        shiftHint.style.display = 'block';
+      }
+    });
+  
+    document.addEventListener('keyup', (e) => {
+      if (e.key === 'Shift') {
+        shiftKeyPressed = false;
+        shiftHint.style.display = 'none';
+      }
+    });
+  
+    // Speed slider
+    speedSlider.addEventListener('input', (e) => {
+      speedValue.textContent = (parseFloat(e.target.value) * 10).toFixed(0) + 'x';
+    });
+  
+    // Button event listeners
+    scrambleBtn.addEventListener('click', () => {
+      scramble(20);
+    });
+  
+    solveBtn.addEventListener('click', () => {
+      solve();
+    });
+  
+    resetBtn.addEventListener('click', () => {
+      resetCube();
+    });
+  
+    // Initialize on load
+    window.addEventListener('load', initCube);
+  </script>
+  
+  <!-- Include the solver.js script -->
+  <script src="solver.js"></script>
+</body>
+</html>

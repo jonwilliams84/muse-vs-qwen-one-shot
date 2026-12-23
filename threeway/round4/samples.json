@@ -1,0 +1,9 @@
+[
+{"lock":{"type":"keypad","seen":[4739,5785,7439,4124,789,1751,3501,1501,2362,1378]},"answer":[5352,2235,7222]},
+{"lock":{"type":"cipher","text":"SSPW SS MB ZVP FRCNN GH YRUB LQJ PCLTU EKK ZLGJSC. GU BZW CSLU ZVP UKR NRGH, LQJ DWHGGP GU BZW HFTQM MZXX PCRZVPU."},"answer":"MEET ME BY THE CLOCK AT NOON AND BRING THE LADDER. DO NOT WEAR THE RED COAT, AND PLEASE DO NOT BRING YOUR BROTHER."},
+{"lock":{"type":"dials","n":4,"grid":[[1,4,3,0],[1,0,3,2],[3,0,1,0],[2,1,1,0]]},"answer":[[2,0,2,0],[2,2,0,3],[3,1,0,0],[1,4,3,2]]},
+{"lock":{"type":"picture","rows":[[6],[6],[5],[3],[2,3],[1,3],[2],[]],"cols":[[6],[5],[4],[3],[3],[2,3],[3],[2]]},"answer":["######..","######..","#####...","###.....","##...###","#....###",".....##.","........"]},
+{"lock":{"type":"lasers","grid":["**....","...#..","......",".##...","*.....","......"],"mirrors":3},"answer":[[0,5,"\\"],[2,5,"/"],[2,0,"/"]]},
+{"lock":{"type":"guards","grid":["#########","#S......#","#..#....#","##......#","##.#.####","#..#....#","#.......#","#.#....E#","#########"],"guards":[{"path":[[5,4],[5,5],[5,6],[5,7],[5,6],[5,5]]},{"path":[[3,4],[4,4],[5,4],[6,4],[7,4],[6,4],[5,4],[4,4]]}]},"answer":"DUDUDRDDDDRDRRRR"},
+{"lock":{"type":"crates","grid":["#######","#   # #","# .   #","#  $$ #","#  .@ #","#   # #","#######"]},"answer":"UDLLDRLLURRRRDUDUDUUDLURLRDUUUDUDUDUDDUUDUDDDDUUUDUUDDDLLDLLUUUUDDUUDURRLLRRLLDRLURDDUDDDURRLDLLUUDDUDURRLRUDDLUUUURDLUDDUURLLRDDUDRDDLRLUULURRDLUURLLDUDDDDRLUUUURLRLRDDDRUUUDDDRRUUUDDUDUUDDLRUUDDUDDDUUDDUUUUDUDDUUDLLDUULDLUDUDRDRRUDLLRRRLLLLDUDUUUDDDUDUUURRLLRRDULLDDDDRRLRLLRRLLRUUD"},
+{"lock":{"type":"loot","weight":158,"volume":114,"items":[{"w":30,"v":12,"gold":156},{"w":31,"v":36,"gold":235},{"w":43,"v":17,"gold":198},{"w":25,"v":63,"gold":361},{"w":50,"v":21,"gold":231},{"w":60,"v":37,"gold":362},{"w":30,"v":31,"gold":234},{"w":47,"v":10,"gold":226}]},"answer":[0,3,4,7]}]

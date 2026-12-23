@@ -1,3 +1,6 @@
 node_modules/
 package-lock.json
 play.png
+race-results.json
+result-*.json
+r4-*.png

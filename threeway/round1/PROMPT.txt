@@ -1,0 +1,23 @@
+Write the driver for a self-driving racing car. Yours will race two others, written by other programmers, on tracks none of you have seen.
+
+In this folder: sim.js is the car simulator, track-1.json, track-2.json and track-3.json are practice tracks. Read sim.js first: it holds every rule of the car's physics. Do not change those files.
+
+WHAT TO MAKE
+1. driver.js, an ES module, plain JavaScript, no libraries. It exports:
+   - createDriver(track): called once per run. Returns a function drive(state).
+   - drive(state): called 60 times a second. Returns {steer, throttle}, each from -1 to 1.
+   - team: {name, colour}. A team name of your own and one hex colour. Have fun with the name.
+2. track is {name, length, points}. points are [x, y] in metres along the centre line, 2 metres apart, and the track is a closed loop. The road reaches 6 metres either side of that line.
+3. state is what view() in sim.js returns, plus others: a list of the other cars as {x, y, heading, speed, at, offset, lap}. It is empty when you drive alone.
+
+LIMITS
+4. createDriver may take up to 5 seconds. drive must take under 1 millisecond on average.
+5. The driver only uses track and state. No files, no clock, no network, no random numbers. It must work on any track of this kind, not only the three here.
+
+HOW IT IS MARKED
+6. Solo: a standing start and two laps on each of 5 hidden tracks, 1,100 to 1,600 metres long. All 5 must be finished. The score is the total time, lower is better. Driving on the grass is allowed but slow.
+7. Races: three laps, all three cars at once, on every hidden track and from every grid order. 3 points for first, 2 for second, 1 for third. Cars that touch are pushed apart and the one behind loses speed.
+
+A careful driver that follows the centre line and brakes for corners takes about 423 seconds in total on the hidden tracks. Beat it by as much as you can: the racing line, late braking and the tyres' shared grip limit are where the time is.
+
+Test on the three practice tracks with sim.js, compare versions, and keep the fastest one that never fails. Stop when driver.js is your best.

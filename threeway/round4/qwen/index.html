@@ -1,0 +1,1628 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>THE HEIST — a film in eight locks</title>
+<style>
+  :root {
+    --gold: #d4af37;
+    --gold-dim: #8a7223;
+    --paper: #e8dcc0;
+    --ink: #14100a;
+    --red: #c0392b;
+    --green: #27ae60;
+    --bg: #07070c;
+    --panel: #101018;
+    --line: #2a2a3a;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg);
+    color: #ddd;
+    font-family: "Georgia", "Times New Roman", serif;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+  /* letterbox bars */
+  body::before, body::after {
+    content: "";
+    position: fixed; left: 0; right: 0; height: 7vh;
+    background: #000; z-index: 50; pointer-events: none;
+  }
+  body::before { top: 0; }
+  body::after { bottom: 0; }
+
+  #wrap {
+    width: min(96vw, 1060px);
+    height: 82vh;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+  }
+  #stage {
+    flex: 1;
+    position: relative;
+    background:
+      radial-gradient(ellipse at 50% 40%, #12121c 0%, #0a0a10 70%);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  /* vignette + grain */
+  #stage::after {
+    content: "";
+    position: absolute; inset: 0;
+    pointer-events: none;
+    background: radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,0.55) 100%);
+    z-index: 40;
+  }
+
+  .scene {
+    position: absolute; inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 28px 34px 60px;
+    animation: fadeIn 0.5s ease;
+  }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+  .titlecard {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    background: rgba(4,4,8,0.92);
+    z-index: 30;
+    animation: fadeIn 0.4s ease;
+  }
+  .titlecard h1 {
+    font-size: 44px; letter-spacing: 10px; color: var(--gold);
+    font-weight: normal; text-transform: uppercase;
+  }
+  .titlecard h2 {
+    margin-top: 14px; font-size: 17px; letter-spacing: 4px;
+    color: #999; font-style: italic; font-weight: normal;
+  }
+  .titlecard .rule {
+    width: 220px; height: 1px; background: var(--gold-dim); margin: 22px 0 0;
+  }
+
+  .caption {
+    position: absolute; left: 0; right: 0; bottom: 10px;
+    text-align: center; font-size: 14px; letter-spacing: 2px;
+    color: #888; font-style: italic; z-index: 35;
+    min-height: 18px;
+  }
+  .status {
+    position: absolute; top: 12px; right: 16px;
+    font-family: "Courier New", monospace; font-size: 12px;
+    letter-spacing: 2px; color: var(--gold);
+    z-index: 35; text-transform: uppercase;
+  }
+
+  .stamp {
+    display: inline-block;
+    border: 3px solid var(--green);
+    color: var(--green);
+    padding: 6px 18px;
+    font-size: 22px; letter-spacing: 6px;
+    transform: rotate(-6deg);
+    border-radius: 4px;
+    text-transform: uppercase;
+    animation: stampIn 0.35s cubic-bezier(0.2, 2, 0.4, 1);
+    font-family: "Courier New", monospace;
+    font-weight: bold;
+  }
+  .stamp.gold { border-color: var(--gold); color: var(--gold); }
+  @keyframes stampIn {
+    from { transform: rotate(-6deg) scale(2.4); opacity: 0; }
+    to { transform: rotate(-6deg) scale(1); opacity: 1; }
+  }
+
+  .analyzing {
+    font-family: "Courier New", monospace;
+    color: var(--gold);
+    letter-spacing: 3px;
+    font-size: 15px;
+  }
+  .analyzing .dots::after {
+    content: ""; animation: dots 1.2s steps(4) infinite;
+  }
+  @keyframes dots {
+    0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; }
+  }
+
+  /* ---------- keypad ---------- */
+  .kp-wrap { display: flex; gap: 46px; align-items: center; }
+  .kp-log {
+    font-family: "Courier New", monospace; font-size: 14px;
+    background: #0b0b12; border: 1px solid var(--line);
+    padding: 14px 18px; border-radius: 4px; width: 220px;
+    color: #9fdc9f; min-height: 240px;
+  }
+  .kp-log .hdr { color: #666; letter-spacing: 2px; font-size: 11px; margin-bottom: 8px; }
+  .kp-log div.code { opacity: 0; animation: codeIn 0.25s ease forwards; }
+  @keyframes codeIn { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
+  .kp-right { display: flex; flex-direction: column; align-items: center; gap: 18px; }
+  .kp-screen {
+    font-family: "Courier New", monospace;
+    background: #061206; color: #57e389; border: 1px solid #1d3a1d;
+    width: 240px; padding: 12px; text-align: center;
+    font-size: 26px; letter-spacing: 8px; border-radius: 4px;
+    min-height: 54px;
+    text-shadow: 0 0 8px rgba(87,227,137,0.5);
+  }
+  .kp-grid { display: grid; grid-template-columns: repeat(3, 64px); gap: 8px; }
+  .kp-key {
+    width: 64px; height: 48px;
+    background: #1a1a26; border: 1px solid #33334a; border-radius: 6px;
+    color: #ccc; font-size: 20px; font-family: "Courier New", monospace;
+    display: flex; align-items: center; justify-content: center;
+    transition: all 0.08s;
+  }
+  .kp-key.lit {
+    background: var(--gold); color: #111; border-color: var(--gold);
+    box-shadow: 0 0 14px rgba(212,175,55,0.7);
+  }
+  .door-frame {
+    width: 190px; height: 250px; position: relative;
+    background: #0c0c14; border: 2px solid var(--line); border-radius: 4px;
+    overflow: hidden;
+  }
+  .door-half {
+    position: absolute; top: 0; bottom: 0; width: 50%;
+    background: linear-gradient(180deg, #23233a, #15152285);
+    border: 1px solid #3a3a55;
+    transition: transform 1.6s cubic-bezier(0.6, 0, 0.2, 1);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 40px; color: #3a3a55;
+  }
+  .door-half.l { left: 0; }
+  .door-half.r { right: 0; }
+  .door-frame.open .door-half.l { transform: translateX(-102%); }
+  .door-frame.open .door-half.r { transform: translateX(102%); }
+  .door-glow {
+    position: absolute; inset: 0;
+    background: radial-gradient(ellipse at center, rgba(255,220,120,0.5), transparent 70%);
+    opacity: 0; transition: opacity 1.2s;
+  }
+  .door-frame.open .door-glow { opacity: 1; }
+
+  /* ---------- cipher ---------- */
+  .paper {
+    background: var(--paper); color: var(--ink);
+    max-width: 720px; padding: 30px 36px;
+    font-family: "Courier New", monospace; font-size: 19px; line-height: 1.9;
+    letter-spacing: 2px;
+    box-shadow: 0 8px 40px rgba(0,0,0,0.6);
+    transform: rotate(-0.6deg);
+    border-radius: 2px;
+  }
+  .paper .letter { transition: color 0.2s; }
+  .paper .letter.done { color: #6d4c0f; }
+  .paper .hdr {
+    font-size: 11px; letter-spacing: 3px; color: #7a6a4a;
+    margin-bottom: 14px; text-transform: uppercase;
+  }
+  .keyline {
+    margin-top: 22px; font-family: "Courier New", monospace;
+    color: var(--gold); letter-spacing: 3px; font-size: 16px;
+    min-height: 24px;
+  }
+
+  /* ---------- dials ---------- */
+  .dial-grid { display: grid; gap: 12px; }
+  .dial {
+    width: 74px; height: 74px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #2c2c40, #101018 75%);
+    border: 2px solid #3a3a55;
+    display: flex; align-items: center; justify-content: center;
+    font-family: "Courier New", monospace; font-size: 30px; color: #c9c9de;
+    position: relative;
+    transition: border-color 0.3s, box-shadow 0.3s;
+  }
+  .dial.spin { animation: dialSpin 0.5s linear; }
+  @keyframes dialSpin {
+    from { transform: rotate(0deg); } to { transform: rotate(360deg); }
+  }
+  .dial.zero { border-color: var(--green); color: #7bedb0; box-shadow: 0 0 12px rgba(39,174,96,0.35); }
+  .gauge-row { display: flex; align-items: center; gap: 16px; margin-top: 26px; }
+  .gauge {
+    width: 220px; height: 12px; background: #1a1a26; border-radius: 6px;
+    border: 1px solid var(--line); overflow: hidden;
+  }
+  .gauge .fill {
+    height: 100%; width: 100%;
+    background: linear-gradient(90deg, var(--red), #e67e22);
+    transition: width 1.4s ease, background 1.4s;
+  }
+  .gauge .fill.ok { background: linear-gradient(90deg, var(--green), #7bedb0); }
+  .gauge-label { font-family: "Courier New", monospace; font-size: 12px; letter-spacing: 2px; color: #888; }
+
+  /* ---------- picture ---------- */
+  .nono { display: grid; gap: 0; }
+  .nono-cell {
+    width: 34px; height: 34px;
+    border: 1px solid #22223a;
+    background: #0d0d16;
+    transition: background 0.15s;
+    position: relative;
+  }
+  .nono-cell.fill {
+    background: linear-gradient(135deg, #2c5f8a, #1d3f5e);
+    box-shadow: inset 0 0 6px rgba(120,190,255,0.35);
+  }
+  .nono-hint {
+    font-family: "Courier New", monospace; font-size: 11px; color: #777;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .nono-hint.col { flex-direction: column; justify-content: flex-end; padding-bottom: 4px; }
+  .nono-hint.row { justify-content: flex-end; padding-right: 6px; }
+  .reveal-glow { animation: revealGlow 1.4s ease; }
+  @keyframes revealGlow {
+    0% { filter: brightness(1); } 40% { filter: brightness(1.9); } 100% { filter: brightness(1); }
+  }
+
+  /* ---------- lasers ---------- */
+  .laser-grid { position: relative; }
+  .l-grid { display: grid; gap: 3px; position: relative; z-index: 2; }
+  .l-cell {
+    width: 46px; height: 46px; border-radius: 3px;
+    background: #0d0d16; border: 1px solid #1c1c2e;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 22px;
+  }
+  .l-cell.wall { background: #26263a; border-color: #33334d; }
+  .l-cell.crystal { color: #7fd4ff; text-shadow: 0 0 8px rgba(127,212,255,0.8); }
+  .l-cell.crystal.lit { color: #fff; text-shadow: 0 0 16px rgba(160,230,255,1); animation: crystalPop 0.4s ease; }
+  @keyframes crystalPop { 50% { transform: scale(1.35); } }
+  .l-cell.mirror { color: var(--gold); font-weight: bold; text-shadow: 0 0 8px rgba(212,175,55,0.8); }
+  .l-cell.mirror.pop { animation: mirrorPop 0.3s cubic-bezier(0.2, 2, 0.4, 1); }
+  @keyframes mirrorPop { from { transform: scale(0); } to { transform: scale(1); } }
+  .beam-dot {
+    position: absolute; width: 12px; height: 12px; border-radius: 50%;
+    background: #ff5d5d; box-shadow: 0 0 14px 4px rgba(255,80,80,0.75);
+    z-index: 5; pointer-events: none;
+    transition: left 0.05s linear, top 0.05s linear;
+  }
+  .beam-trail {
+    position: absolute; height: 3px; background: rgba(255,90,90,0.75);
+    box-shadow: 0 0 8px rgba(255,80,80,0.7);
+    z-index: 4; pointer-events: none; transform-origin: 0 50%;
+  }
+
+  /* ---------- guards ---------- */
+  .g-grid { display: grid; gap: 2px; position: relative; }
+  .g-cell {
+    width: 40px; height: 40px; border-radius: 3px;
+    background: #10101a; border: 1px solid #1d1d2e;
+    position: relative;
+  }
+  .g-cell.wall { background: #26263a; }
+  .g-cell.seen { background: #3a1518; box-shadow: inset 0 0 8px rgba(192,57,43,0.4); }
+  .g-cell.start { background: #12321f; }
+  .g-cell.exit { background: #3a2f10; }
+  .g-token {
+    position: absolute; width: 26px; height: 26px; border-radius: 50%;
+    z-index: 6; pointer-events: none;
+    transition: left 0.24s linear, top 0.24s linear;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 13px;
+  }
+  .g-token.guard { background: var(--red); box-shadow: 0 0 10px rgba(192,57,43,0.8); color: #ffd9d9; }
+  .g-token.player { background: #eee; box-shadow: 0 0 10px rgba(255,255,255,0.7); color: #222; }
+
+  /* ---------- crates ---------- */
+  .c-grid { display: grid; gap: 3px; position: relative; }
+  .c-cell {
+    width: 52px; height: 52px; border-radius: 3px;
+    background: #10101a; border: 1px solid #1d1d2e;
+  }
+  .c-cell.wall { background: #26263a; }
+  .c-cell.target { border: 2px dashed var(--gold-dim); background: #1a1710; }
+  .c-token {
+    position: absolute; z-index: 6; pointer-events: none;
+    transition: left 0.2s ease, top 0.2s ease;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .c-token.crate {
+    width: 44px; height: 44px; border-radius: 4px;
+    background: linear-gradient(135deg, #8a5a2b, #5e3d1c);
+    border: 2px solid #a9743c;
+    color: #d9b98c; font-size: 18px;
+  }
+  .c-token.crate.onTarget {
+    background: linear-gradient(135deg, #b8912f, #8a6d1f);
+    border-color: var(--gold);
+    box-shadow: 0 0 12px rgba(212,175,55,0.6);
+  }
+  .c-token.player {
+    width: 30px; height: 30px; border-radius: 50%;
+    background: #eee; color: #222; font-size: 14px;
+    box-shadow: 0 0 10px rgba(255,255,255,0.6);
+  }
+
+  /* ---------- loot ---------- */
+  .loot-table { width: 640px; max-width: 90%; }
+  .loot-row {
+    display: grid; grid-template-columns: 30px 1fr 70px 70px 90px;
+    gap: 10px; align-items: center;
+    font-family: "Courier New", monospace; font-size: 14px;
+    padding: 7px 12px; border-bottom: 1px solid #1c1c2e;
+    color: #aaa; transition: all 0.3s;
+  }
+  .loot-row.head { color: #666; font-size: 11px; letter-spacing: 2px; text-transform: uppercase; }
+  .loot-row.taken {
+    color: var(--gold); background: rgba(212,175,55,0.08);
+    border-left: 3px solid var(--gold);
+  }
+  .loot-row .chk { color: #444; }
+  .loot-row.taken .chk { color: var(--gold); }
+  .loot-cap { margin-top: 18px; display: flex; gap: 26px; align-items: center; }
+  .cap-bar { width: 200px; height: 10px; background: #1a1a26; border-radius: 5px; overflow: hidden; border: 1px solid var(--line); }
+  .cap-bar .fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--gold-dim), var(--gold)); transition: width 0.5s ease; }
+  .cap-label { font-family: "Courier New", monospace; font-size: 12px; color: #888; letter-spacing: 1px; }
+  .loot-total {
+    margin-top: 20px; font-family: "Courier New", monospace;
+    font-size: 30px; color: var(--gold); letter-spacing: 3px; min-height: 40px;
+    text-shadow: 0 0 12px rgba(212,175,55,0.4);
+  }
+
+  /* ---------- finale ---------- */
+  .vault-scene { align-items: center; justify-content: center; }
+  .vault-door {
+    width: 300px; height: 300px; border-radius: 50%;
+    background: radial-gradient(circle at 40% 35%, #34344e, #14141f 75%);
+    border: 6px solid #3a3a55;
+    position: relative;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 0 60px rgba(0,0,0,0.8), inset 0 0 40px rgba(0,0,0,0.6);
+  }
+  .vault-wheel {
+    width: 130px; height: 130px; border-radius: 50%;
+    border: 8px solid var(--gold-dim);
+    position: relative;
+    transition: transform 2.2s cubic-bezier(0.3, 0, 0.2, 1);
+  }
+  .vault-wheel .spoke {
+    position: absolute; left: 50%; top: 50%; width: 8px; height: 65px;
+    background: var(--gold-dim); transform-origin: 50% 0;
+    border-radius: 4px;
+  }
+  .vault-door.opening { animation: vaultShake 0.5s ease 3; }
+  @keyframes vaultShake {
+    0%, 100% { transform: translate(0, 0); } 25% { transform: translate(3px, -2px); }
+    50% { transform: translate(-3px, 2px); } 75% { transform: translate(2px, 2px); }
+  }
+  .vault-light {
+    position: absolute; inset: -80px;
+    background: radial-gradient(circle at center, rgba(255,215,110,0.55), transparent 65%);
+    opacity: 0; transition: opacity 2s; pointer-events: none;
+  }
+  .vault-door.open ~ .vault-light, .vault-light.on { opacity: 1; }
+  .fin-text {
+    margin-top: 34px; text-align: center;
+    opacity: 0; transition: opacity 1.5s;
+  }
+  .fin-text.on { opacity: 1; }
+  .fin-text h1 { font-size: 40px; letter-spacing: 12px; color: var(--gold); font-weight: normal; }
+  .fin-text p { margin-top: 10px; color: #999; font-style: italic; letter-spacing: 2px; }
+
+  /* ---------- controls ---------- */
+  #controls {
+    height: 8vh; min-height: 52px;
+    display: flex; align-items: center; gap: 10px;
+    padding: 0 4px;
+    z-index: 60;
+  }
+  #controls button {
+    background: #14141f; color: #ccc;
+    border: 1px solid #33334a; border-radius: 5px;
+    padding: 8px 16px; font-size: 14px; cursor: pointer;
+    font-family: "Georgia", serif; letter-spacing: 1px;
+    transition: all 0.15s;
+  }
+  #controls button:hover { border-color: var(--gold-dim); color: var(--gold); }
+  #progress {
+    flex: 1; display: flex; gap: 5px; margin-left: 14px;
+  }
+  #progress .seg {
+    flex: 1; height: 6px; background: #1a1a26; border-radius: 3px;
+    border: 1px solid #26263a; transition: background 0.4s;
+  }
+  #progress .seg.done { background: var(--gold-dim); }
+  #progress .seg.now { background: var(--gold); box-shadow: 0 0 8px rgba(212,175,55,0.5); }
+
+  #startOverlay {
+    position: absolute; inset: 0; z-index: 45;
+    background: rgba(4,4,8,0.94);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 26px;
+  }
+  #startOverlay h1 {
+    font-size: 52px; letter-spacing: 16px; color: var(--gold); font-weight: normal;
+    text-transform: uppercase;
+  }
+  #startOverlay p { color: #888; font-style: italic; letter-spacing: 2px; }
+  #btnStart {
+    background: transparent; color: var(--gold);
+    border: 2px solid var(--gold-dim); border-radius: 6px;
+    padding: 14px 40px; font-size: 20px; letter-spacing: 4px; cursor: pointer;
+    font-family: "Georgia", serif;
+    transition: all 0.2s;
+  }
+  #btnStart:hover { background: rgba(212,175,55,0.12); border-color: var(--gold); box-shadow: 0 0 24px rgba(212,175,55,0.25); }
+  #startOverlay .hint { font-size: 12px; color: #555; font-family: "Courier New", monospace; letter-spacing: 1px; }
+
+  .lockfail {
+    color: var(--red); font-family: "Courier New", monospace;
+    letter-spacing: 2px; font-size: 15px;
+  }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="stage">
+    <div id="startOverlay">
+      <h1>The Heist</h1>
+      <p>eight locks &middot; one night &middot; every lock cracked for real</p>
+      <button id="btnStart">&#9654;&nbsp; BEGIN THE HEIST</button>
+      <div class="hint">space = pause &nbsp;&middot;&nbsp; S = skip scene &nbsp;&middot;&nbsp; R = restart</div>
+    </div>
+  </div>
+  <div id="controls">
+    <button id="btnPlay" title="Play / pause">&#9654; Play</button>
+    <button id="btnSkip" title="Skip this scene">Skip &#9197;</button>
+    <button id="btnRestart" title="Restart the film">&#8634; Restart</button>
+    <button id="btnMute" title="Toggle sound">&#128266; Sound</button>
+    <div id="progress"></div>
+  </div>
+</div>
+
+<script src="crack.js"></script>
+<script>
+"use strict";
+/* =====================================================================
+   THE HEIST — an automated film. Eight locks, each opened by really
+   calling globalThis.crack(lock) from crack.js. No network, no assets:
+   every visual is DOM/CSS, every sound is Web Audio.
+   ===================================================================== */
+
+/* ---------------- film engine ---------------- */
+
+var ABORT = { abort: true };
+var Film = {
+  started: false,
+  paused: true,
+  ended: false,
+  gen: 0,        // bumped on every skip/restart; waits reject when it changes
+  idx: -1,       // current scene index (8 = finale)
+  runner: 0      // runner token; stale runners exit
+};
+
+function wait(ms) {
+  return new Promise(function (resolve, reject) {
+    var g = Film.gen;
+    var left = ms;
+    (function tick() {
+      if (g !== Film.gen) { reject(ABORT); return; }
+      if (!Film.paused) left -= 16;
+      if (left <= 0) { resolve(); return; }
+      setTimeout(tick, 16);
+    })();
+  });
+}
+
+function $(sel) { return document.querySelector(sel); }
+function stageEl() { return $("#stage"); }
+function clearStage() {
+  var s = stageEl();
+  var kids = s.querySelectorAll(".scene, .titlecard");
+  for (var i = 0; i < kids.length; i++) kids[i].parentNode.removeChild(kids[i]);
+}
+function el(tag, cls, html) {
+  var d = document.createElement(tag);
+  if (cls) d.className = cls;
+  if (html !== undefined) d.innerHTML = html;
+  return d;
+}
+
+function renderProgress() {
+  var bar = $("#progress");
+  if (bar.childElementCount === 0) {
+    for (var i = 0; i < 9; i++) bar.appendChild(el("div", "seg"));
+  }
+  var segs = bar.children;
+  for (var j = 0; j < segs.length; j++) {
+    segs[j].className = "seg" + (j < Film.idx ? " done" : (j === Film.idx ? " now" : ""));
+  }
+}
+
+function setCaption(text) {
+  var c = document.querySelector(".caption");
+  if (c) c.textContent = text;
+}
+function setStatus(text) {
+  var s = document.querySelector(".status");
+  if (s) s.textContent = text;
+}
+
+/* ---------------- audio (all synthesized) ---------------- */
+
+var AudioSys = {
+  ctx: null, master: null, muted: false,
+  init: function () {
+    if (this.ctx) return;
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    this.ctx = new AC();
+    this.master = this.ctx.createGain();
+    this.master.gain.value = this.muted ? 0 : 0.4;
+    this.master.connect(this.ctx.destination);
+  },
+  resume: function () {
+    if (this.ctx && this.ctx.state === "suspended") this.ctx.resume();
+  },
+  setMuted: function (m) {
+    this.muted = m;
+    if (this.master) this.master.gain.value = m ? 0 : 0.4;
+  },
+  tone: function (freq, dur, type, vol, delay) {
+    if (!this.ctx || this.muted) return;
+    var t0 = this.ctx.currentTime + (delay || 0);
+    var o = this.ctx.createOscillator();
+    var g = this.ctx.createGain();
+    o.type = type || "sine";
+    o.frequency.setValueAtTime(freq, t0);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(vol || 0.2, t0 + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g); g.connect(this.master);
+    o.start(t0); o.stop(t0 + dur + 0.05);
+  },
+  noise: function (dur, vol, cutoff, delay) {
+    if (!this.ctx || this.muted) return;
+    var t0 = this.ctx.currentTime + (delay || 0);
+    var len = Math.max(16, Math.floor(this.ctx.sampleRate * dur));
+    var buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    var data = buf.getChannelData(0);
+    for (var i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    var src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    var f = this.ctx.createBiquadFilter();
+    f.type = "lowpass"; f.frequency.value = cutoff || 800;
+    var g = this.ctx.createGain();
+    g.gain.setValueAtTime(vol || 0.15, t0);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    src.connect(f); f.connect(g); g.connect(this.master);
+    src.start(t0);
+  },
+  tick: function () { this.tone(1250, 0.03, "square", 0.045); },
+  keyBeep: function () { this.tone(920, 0.09, "square", 0.11); },
+  typeTick: function () { this.tone(1500 + Math.random() * 300, 0.02, "square", 0.03); },
+  whir: function () { this.tone(190 + Math.random() * 60, 0.09, "sawtooth", 0.035); },
+  thud: function () { this.noise(0.13, 0.3, 220); },
+  ping: function () { this.tone(1760, 0.14, "sine", 0.1); this.tone(2637, 0.1, "sine", 0.05, 0.03); },
+  ching: function () { this.tone(1568, 0.16, "triangle", 0.14); this.tone(2093, 0.22, "triangle", 0.11, 0.07); },
+  doorSlide: function () { this.noise(0.9, 0.22, 420); this.tone(70, 0.7, "sine", 0.12); },
+  rumble: function () { this.noise(2.6, 0.28, 110); },
+  clunk: function () { this.noise(0.2, 0.4, 300); this.tone(55, 0.3, "sine", 0.3); },
+  success: function () {
+    var fs = [523.25, 659.25, 783.99, 1046.5];
+    for (var i = 0; i < fs.length; i++) this.tone(fs[i], 0.4, "triangle", 0.14, i * 0.1);
+  },
+  bigSuccess: function () {
+    var fs = [261.63, 329.63, 392, 523.25, 659.25, 783.99, 1046.5];
+    for (var i = 0; i < fs.length; i++) this.tone(fs[i], 0.9, "triangle", 0.12, i * 0.13);
+    this.noise(1.6, 0.1, 600, 0.2);
+  }
+};
+
+/* ---------------- shared helpers ---------------- */
+
+function crackOrThrow(lock) {
+  if (typeof globalThis.crack !== "function") {
+    throw new Error("crack.js did not load");
+  }
+  return globalThis.crack(lock);
+}
+
+function titleCard(numeral, title, sub) {
+  var tc = el("div", "titlecard");
+  tc.appendChild(el("h1", null, numeral));
+  tc.appendChild(el("h2", null, title));
+  tc.appendChild(el("div", "rule"));
+  stageEl().appendChild(tc);
+  return tc;
+}
+
+function makeScene() {
+  var sc = el("div", "scene");
+  sc.appendChild(el("div", "caption"));
+  sc.appendChild(el("div", "status"));
+  stageEl().appendChild(sc);
+  return sc;
+}
+
+function analyzePhase(sc, ms) {
+  // show "ANALYZING…" then run crack synchronously; returns the answer
+  setStatus("ANALYZING");
+  var box = el("div", "analyzing", 'CRACKING LOCK<span class="dots"></span>');
+  var host = sc.querySelector(".analyze-host");
+  if (host) host.appendChild(box);
+  return box;
+}
+
+/* =====================================================================
+   SCENE 1 — KEYPAD: the lobby door
+   ===================================================================== */
+var LOCKS = {
+  keypad: { type: "keypad", seen: [4739, 5785, 7439, 4124, 789, 1751, 3501, 1501, 2362, 1378] },
+  cipher: { type: "cipher", text: "SSPW SS MB ZVP FRCNN GH YRUB LQJ PCLTU EKK ZLGJSC. GU BZW CSLU ZVP UKR NRGH, LQJ DWHGGP GU BZW HFTQM MZXX PCRZVPU." },
+  dials: { type: "dials", n: 4, grid: [[1, 4, 3, 0], [1, 0, 3, 2], [3, 0, 1, 0], [2, 1, 1, 0]] },
+  picture: { type: "picture", rows: [[6], [6], [5], [3], [2, 3], [1, 3], [2], []], cols: [[6], [5], [4], [3], [3], [2, 3], [3], [2]] },
+  lasers: { type: "lasers", grid: ["**....", "...#..", "......", ".##...", "*.....", "......"], mirrors: 3 },
+  guards: {
+    type: "guards",
+    grid: ["#########", "#S......#", "#..#....#", "##......#", "##.#.####", "#..#....#", "#.......#", "#.#....E#", "#########"],
+    guards: [
+      { path: [[5, 4], [5, 5], [5, 6], [5, 7], [5, 6], [5, 5]] },
+      { path: [[3, 4], [4, 4], [5, 4], [6, 4], [7, 4], [6, 4], [5, 4], [4, 4]] }
+    ]
+  },
+  crates: { type: "crates", grid: ["#######", "#   # #", "# .   #", "#  $$ #", "#  .@ #", "#   # #", "#######"] },
+  loot: {
+    type: "loot", weight: 158, volume: 114,
+    items: [
+      { w: 30, v: 12, gold: 156 }, { w: 31, v: 36, gold: 235 },
+      { w: 43, v: 17, gold: 198 }, { w: 25, v: 63, gold: 361 },
+      { w: 50, v: 21, gold: 231 }, { w: 60, v: 37, gold: 362 },
+      { w: 30, v: 31, gold: 234 }, { w: 47, v: 10, gold: 226 }
+    ]
+  }
+};
+
+var LOOT_NAMES = [
+  "Gold Bar", "Ruby Chalice", "Diamond Tiara", "Emerald Statuette",
+  "Sapphire Ring", "Pearl Strand", "Crown Jewel", "Bullion Ingot"
+];
+
+async function sceneKeypad() {
+  clearStage();
+  var tc = titleCard("I", "The Keypad", "the lobby door forgot its own code");
+  await wait(1700);
+  tc.parentNode.removeChild(tc);
+
+  var sc = makeScene();
+  setCaption("ten codes, one machine, no key in sight");
+  var wrap = el("div", "kp-wrap");
+  var log = el("div", "kp-log", '<div class="hdr">INTERCEPTED CODE LOG</div>');
+  var right = el("div", "kp-right");
+  var door = el("div", "door-frame");
+  door.innerHTML = '<div class="door-glow"></div><div class="door-half l">&#9676;</div><div class="door-half r">&#9676;</div>';
+  var screen = el("div", "kp-screen", "&nbsp;");
+  var keys = el("div", "kp-grid");
+  var keyEls = {};
+  var order = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
+  order.forEach(function (k) {
+    var kd = el("div", "kp-key", k);
+    keyEls[k] = kd;
+    keys.appendChild(kd);
+  });
+  right.appendChild(door);
+  right.appendChild(screen);
+  right.appendChild(keys);
+  wrap.appendChild(log);
+  wrap.appendChild(right);
+  var host = el("div", "analyze-host");
+  sc.appendChild(wrap);
+  sc.appendChild(host);
+
+  // 1. the intercepted codes scroll in
+  var seen = LOCKS.keypad.seen;
+  for (var i = 0; i < seen.length; i++) {
+    var row = el("div", "code", String(seen[i]).padStart(4, "0"));
+    row.style.animationDelay = "0s";
+    log.appendChild(row);
+    AudioSys.tick();
+    await wait(160);
+  }
+  setCaption("the machine keeps counting — we need its next three codes");
+  await wait(600);
+
+  // 2. crack it (synchronously — it is fast)
+  var box = analyzePhase(sc);
+  await wait(700);
+  var codes = crackOrThrow(LOCKS.keypad);
+  if (!codes) { host.innerHTML = '<div class="lockfail">THE LOCK RESISTED</div>'; await wait(1500); return; }
+  box.parentNode.removeChild(box);
+  setStatus("CODES RECOVERED");
+  AudioSys.success();
+
+  // 3. enter the three codes on the keypad
+  for (var ci = 0; ci < codes.length; ci++) {
+    var codeStr = String(codes[ci]);
+    screen.textContent = codeStr;
+    for (var di = 0; di < codeStr.length; di++) {
+      var kd2 = keyEls[codeStr[di]];
+      if (kd2) {
+        kd2.classList.add("lit");
+        AudioSys.keyBeep();
+        await wait(170);
+        kd2.classList.remove("lit");
+      }
+    }
+    await wait(240);
+  }
+  screen.textContent = "OPEN";
+  setCaption("the lobby door remembers everything");
+  await wait(400);
+
+  // 4. door opens
+  AudioSys.doorSlide();
+  door.classList.add("open");
+  await wait(900);
+  var stamp = el("div");
+  stamp.innerHTML = '<span class="stamp">Lock Open</span>';
+  stamp.style.position = "absolute";
+  stamp.style.top = "18px";
+  stamp.style.left = "24px";
+  stamp.style.zIndex = "36";
+  sc.appendChild(stamp);
+  AudioSys.success();
+  await wait(1600);
+}
+
+/* =====================================================================
+   SCENE 2 — CIPHER: the wiretap
+   ===================================================================== */
+
+function deriveCipherKey(text, plain) {
+  var shifts = [];
+  for (var i = 0; i < text.length; i++) {
+    var a = text.charAt(i);
+    if (!((a >= "A" && a <= "Z") || (a >= "a" && a <= "z"))) continue;
+    var av = a.charCodeAt(0) & 31;
+    var bv = plain.charAt(i).charCodeAt(0) & 31;
+    shifts.push((av - bv + 26) % 26);
+  }
+  for (var p = 4; p <= 12; p++) {
+    if (p > shifts.length) break;
+    var ok = true;
+    for (var j = p; j < shifts.length; j++) {
+      if (shifts[j] !== shifts[j - p]) { ok = false; break; }
+    }
+    if (ok) {
+      var key = "";
+      for (var k = 0; k < p; k++) key += String.fromCharCode(65 + shifts[k]);
+      return key;
+    }
+  }
+  return null;
+}
+
+async function sceneCipher() {
+  clearStage();
+  var tc = titleCard("II", "The Wiretap", "a message the bank never sent");
+  await wait(1700);
+  tc.parentNode.removeChild(tc);
+
+  var sc = makeScene();
+  setCaption("Vigenere, key unknown — but the language is ours");
+  var paper = el("div", "paper");
+  paper.appendChild(el("div", "hdr", "INTERCEPT · VAULT FREQUENCY · 03:12 AM"));
+  var textLine = el("div");
+  paper.appendChild(textLine);
+  var keyline = el("div", "keyline", "&nbsp;");
+  paper.appendChild(keyline);
+  var host = el("div", "analyze-host");
+  sc.appendChild(paper);
+  sc.appendChild(host);
+
+  // 1. type out the ciphertext
+  var text = LOCKS.cipher.text;
+  var spans = [];
+  for (var i = 0; i < text.length; i++) {
+    var sp = el("span", "letter", text.charAt(i) === " " ? "&nbsp;" : text.charAt(i));
+    spans.push(sp);
+    textLine.appendChild(sp);
+  }
+  for (var t = 0; t < text.length; t += 2) {
+    AudioSys.typeTick();
+    await wait(24);
+  }
+  await wait(400);
+
+  // 2. crack
+  var box = analyzePhase(sc);
+  await wait(700);
+  var plain = crackOrThrow(LOCKS.cipher);
+  if (!plain) { host.innerHTML = '<div class="lockfail">THE LOCK RESISTED</div>'; await wait(1500); return; }
+  box.parentNode.removeChild(box);
+  setStatus("MESSAGE DECRYPTED");
+
+  // 3. reveal the key, then morph letters with a scramble
+  var key = deriveCipherKey(text, plain);
+  if (key) keyline.textContent = "KEY RECOVERED · " + key;
+
+  var letterIdx = [];
+  for (var li = 0; li < text.length; li++) {
+    var ch = text.charAt(li);
+    if ((ch >= "A" && ch <= "Z") || (ch >= "a" && ch <= "z")) letterIdx.push(li);
+  }
+  var front = 0;
+  var gen0 = Film.gen;
+  await new Promise(function (resolve) {
+    var iv = setInterval(function () {
+      if (Film.gen !== gen0) { clearInterval(iv); resolve(); return; }
+      var batch = 3;
+      for (var b = 0; b < batch && front < letterIdx.length; b++, front++) {
+        var idx = letterIdx[front];
+        var sp2 = spans[idx];
+        var target = plain.charAt(idx);
+        var scrambles = 3;
+        (function (sp3, tgt) {
+          var sIv = setInterval(function () {
+            if (scrambles-- <= 0) {
+              clearInterval(sIv);
+              sp3.textContent = tgt;
+              sp3.classList.add("done");
+            } else {
+              sp3.textContent = String.fromCharCode(65 + Math.floor(Math.random() * 26));
+            }
+          }, 42);
+        })(sp2, target);
+        AudioSys.typeTick();
+      }
+      if (front >= letterIdx.length) { clearInterval(iv); resolve(); }
+    }, 90);
+  });
+  AudioSys.success();
+  setCaption("“meet me by the clock at noon…” — the ladder is ordered");
+  await wait(1800);
+}
+
+/* =====================================================================
+   SCENE 3 — DIALS: the pressure wall
+   ===================================================================== */
+
+async function sceneDials() {
+  clearStage();
+  var tc = titleCard("III", "The Pressure Wall", "every dial a tumblers worth of pressure");
+  await wait(1700);
+  tc.parentNode.removeChild(tc);
+
+  var sc = makeScene();
+  setCaption("press a dial and it turns its neighbours — find the quiet combination");
+  var lock = LOCKS.dials;
+  var n = lock.n;
+  var gridEl = el("div", "dial-grid");
+  gridEl.style.gridTemplateColumns = "repeat(" + n + ", 74px)";
+  var dialEls = [];
+  for (var r = 0; r < n; r++) {
+    dialEls.push([]);
+    for (var c = 0; c < n; c++) {
+      var d = el("div", "dial", String(lock.grid[r][c]));
+      gridEl.appendChild(d);
+      dialEls[r].push(d);
+    }
+  }
+  var gaugeRow = el("div", "gauge-row");
+  var gauge = el("div", "gauge");
+  var fill = el("div", "fill");
+  gauge.appendChild(fill);
+  var glabel = el("div", "gauge-label", "PRESSURE");
+  gaugeRow.appendChild(glabel);
+  gaugeRow.appendChild(gauge);
+  var host = el("div", "analyze-host");
+  sc.appendChild(gridEl);
+  sc.appendChild(gaugeRow);
+  sc.appendChild(host);
+  await wait(500);
+
+  var box = analyzePhase(sc);
+  await wait(700);
+  var presses = crackOrThrow(lock);
+  if (!presses) { host.innerHTML = '<div class="lockfail">THE LOCK RESISTED</div>'; await wait(1500); return; }
+  box.parentNode.removeChild(box);
+  setStatus("SOLUTION FOUND");
+
+  // spin each dial by its press count, staggered diagonally
+  var maxSpin = 0;
+  for (var r2 = 0; r2 < n; r2++) for (var c2 = 0; c2 < n; c2++) maxSpin = Math.max(maxSpin, presses[r2][c2]);
+  for (var step = 0; step <= maxSpin; step++) {
+    var anySpin = false;
+    for (var r3 = 0; r3 < n; r3++) {
+      for (var c3 = 0; c3 < n; c3++) {
+        if (presses[r3][c3] > step) {
+          dialEls[r3][c3].classList.remove("spin");
+          void dialEls[r3][c3].offsetWidth; // restart animation
+          dialEls[r3][c3].classList.add("spin");
+          var cur = parseInt(dialEls[r3][c3].textContent, 10);
+          dialEls[r3][c3].textContent = String((cur + 1) % 5);
+          anySpin = true;
+        }
+      }
+    }
+    if (anySpin) AudioSys.whir();
+    await wait(230);
+  }
+  // settle: pressure zeroed
+  for (var r4 = 0; r4 < n; r4++) for (var c4 = 0; c4 < n; c4++) {
+    dialEls[r4][c4].textContent = "0";
+    dialEls[r4][c4].classList.add("zero");
+  }
+  fill.style.width = "6%";
+  fill.classList.add("ok");
+  glabel.textContent = "PRESSURE · ZEROED";
+  AudioSys.success();
+  setCaption("the wall sighs open — corridor B is unwatched");
+  await wait(1700);
+}
+
+/* =====================================================================
+   SCENE 4 — PICTURE: the blueprint
+   ===================================================================== */
+
+async function scenePicture() {
+  clearStage();
+  var tc = titleCard("IV", "The Blueprint", "a sketch in numbers — draw it and the wall appears");
+  await wait(1700);
+  tc.parentNode.removeChild(tc);
+
+  var sc = makeScene();
+  setCaption("the guard's sketch: row runs and column runs, nothing else");
+  var lock = LOCKS.picture;
+  var H = lock.rows.length, W = lock.cols.length;
+  var host = el("div", "analyze-host");
+
+  var nono = el("div", "nono");
+  nono.style.gridTemplateColumns = "auto repeat(" + W + ", 34px)";
+  // corner + column hints
+  nono.appendChild(el("div", "nono-hint"));
+  for (var c = 0; c < W; c++) {
+    nono.appendChild(el("div", "nono-hint col", (lock.cols[c] || []).join("<br>") || "&nbsp;"));
+  }
+  var cellEls = [];
+  for (var r = 0; r < H; r++) {
+    nono.appendChild(el("div", "nono-hint row", (lock.rows[r] || []).join(" ") || "&nbsp;"));
+    cellEls.push([]);
+    for (var c2 = 0; c2 < W; c2++) {
+      var cell = el("div", "nono-cell");
+      nono.appendChild(cell);
+      cellEls[r].push(cell);
+    }
+  }
+  sc.appendChild(nono);
+  sc.appendChild(host);
+  await wait(600);
+
+  var box = analyzePhase(sc);
+  await wait(700);
+  var solution = crackOrThrow(lock);
+  if (!solution) { host.innerHTML = '<div class="lockfail">THE LOCK RESISTED</div>'; await wait(1500); return; }
+  box.parentNode.removeChild(box);
+  setStatus("PICTURE RECONSTRUCTED");
+
+  // fill row by row
+  for (var r2 = 0; r2 < H; r2++) {
+    var rowStr = solution[r2] || "";
+    for (var c3 = 0; c3 < W; c3++) {
+      if (rowStr.charAt(c3) === "#") {
+        cellEls[r2][c3].classList.add("fill");
+        AudioSys.tick();
+      }
+      await wait(rowStr.charAt(c3) === "#" ? 55 : 18);
+    }
+    await wait(120);
+  }
+  nono.classList.add("reveal-glow");
+  AudioSys.success();
+  setCaption("the vault's west wall, exactly as the architect drew it");
+  await wait(1800);
+}
+
+/* =====================================================================
+   SCENE 5 — LASERS: the corridor
+   ===================================================================== */
+
+function beamPath(grid, mirrors) {
+  var H = grid.length, W = grid[0].length;
+  var mmap = {};
+  mirrors.forEach(function (m) { mmap[m[0] + "," + m[1]] = m[2]; });
+  var DR = [0, 1, 0, -1], DC = [1, 0, -1, 0];
+  var r = 0, c = -1, d = 0;
+  var pts = [[r, c]];
+  var hits = [];
+  var seen = {};
+  var guard = 0;
+  while (guard++ < 600) {
+    r += DR[d]; c += DC[d];
+    if (r < 0 || c < 0 || r >= H || c >= W) break;
+    var ch = grid.charAt ? grid[r].charAt(c) : grid[r][c];
+    if (ch === "#") { pts.push([r, c]); break; }
+    if (ch === "*") hits.push([r, c]);
+    pts.push([r, c]);
+    if (mmap[r + "," + c]) {
+      var key = r + "," + c + "," + d;
+      if (seen[key]) break;
+      seen[key] = 1;
+      var m = mmap[r + "," + c];
+      d = m === "/" ? [3, 2, 1, 0][d] : [1, 0, 3, 2][d];
+    }
+  }
+  return { pts: pts, hits: hits };
+}
+
+async function sceneLasers() {
+  clearStage();
+  var tc = titleCard("V", "The Corridor", "one beam, three mirrors, every crystal must sing");
+  await wait(1700);
+  tc.parentNode.removeChild(tc);
+
+  var sc = makeScene();
+  setCaption("the beam leaves from the left — bend it through every crystal");
+  var lock = LOCKS.lasers;
+  var grid = lock.grid;
+  var H = grid.length, W = grid[0].length;
+  var CELL = 46;
+
+  var outer = el("div", "laser-grid");
+  var g = el("div", "l-grid");
+  g.style.gridTemplateColumns = "repeat(" + W + ", " + CELL + "px)";
+  var cellEls = [];
+  for (var r = 0; r < H; r++) {
+    cellEls.push([]);
+    for (var c = 0; c < W; c++) {
+      var ch = grid[r].charAt(c);
+      var cell = el("div", "l-cell");
+      if (ch === "#") { cell.classList.add("wall"); cell.textContent = "▧"; }
+      else if (ch === "*") { cell.classList.add("crystal"); cell.textContent = "◆"; }
+      g.appendChild(cell);
+      cellEls[r].push(cell);
+    }
+  }
+  outer.appendChild(g);
+  var beamDot = el("div", "beam-dot");
+  beamDot.style.display = "none";
+  outer.appendChild(beamDot);
+  var host = el("div", "analyze-host");
+  sc.appendChild(outer);
+  sc.appendChild(host);
+  await wait(500);
+
+  var box = analyzePhase(sc);
+  await wait(700);
+  var mirrors = crackOrThrow(lock);
+  if (!mirrors) { host.innerHTML = '<div class="lockfail">THE LOCK RESISTED</div>'; await wait(1500); return; }
+  box.parentNode.removeChild(box);
+  setStatus("MIRROR PLAN: " + mirrors.length);
+
+  // place mirrors
+  for (var mi = 0; mi < mirrors.length; mi++) {
+    var m = mirrors[mi];
+    var cell = cellEls[m[0]][m[1]];
+    cell.classList.add("mirror", "pop");
+    cell.textContent = m[2];
+    AudioSys.ping();
+    await wait(420);
+  }
+  await wait(300);
+
+  // animate the beam
+  var path = beamPath(grid, mirrors);
+  beamDot.style.display = "block";
+  beamDot.style.left = (-14) + "px";
+  beamDot.style.top = (0 * CELL + CELL / 2 - 6) + "px";
+  AudioSys.noise(0.4, 0.08, 2000);
+  var prev = { r: 0, c: -1 };
+  for (var pi = 0; pi < path.pts.length; pi++) {
+    var p = path.pts[pi];
+    beamDot.style.left = (p[1] * CELL + CELL / 2 - 6) + "px";
+    beamDot.style.top = (p[0] * CELL + CELL / 2 - 6) + "px";
+    // trail segment
+    if (pi > 0) {
+      var q = path.pts[pi - 1];
+      var x1 = q[1] * CELL + CELL / 2, y1 = q[0] * CELL + CELL / 2;
+      var x2 = p[1] * CELL + CELL / 2, y2 = p[0] * CELL + CELL / 2;
+      var len = Math.sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1));
+      var ang = Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI;
+      var trail = el("div", "beam-trail");
+      trail.style.width = len + "px";
+      trail.style.left = x1 + "px";
+      trail.style.top = (y1 - 1.5) + "px";
+      trail.style.transform = "rotate(" + ang + "deg)";
+      outer.appendChild(trail);
+    }
+    if (p[0] >= 0 && p[1] >= 0 && p[0] < H && p[1] < W) {
+      var cc = grid[p[0]].charAt(p[1]);
+      if (cc === "*") {
+        cellEls[p[0]][p[1]].classList.add("lit");
+        AudioSys.ping();
+      }
+    }
+    await wait(90);
+  }
+  AudioSys.success();
+  setCaption("every crystal lit — the corridor is a blank page");
+  await wait(1700);
+}
+
+/* =====================================================================
+   SCENE 6 — GUARDS: the patrol
+   ===================================================================== */
+
+function guardsSeenAt(lock, t) {
+  var H = lock.grid.length, W = lock.grid[0].length;
+  var seen = {};
+  lock.guards.forEach(function (gd) {
+    var p = gd.path, L = p.length;
+    var cur = p[t % L];
+    seen[cur[0] + "," + cur[1]] = 1;
+    var nxt = p[(t + 1) % L];
+    if (nxt[0] === cur[0] && nxt[1] === cur[1]) return;
+    var dr = Math.sign(nxt[0] - cur[0]), dc = Math.sign(nxt[1] - cur[1]);
+    for (var k = 1; k <= 4; k++) {
+      var rr = cur[0] + dr * k, cc2 = cur[1] + dc * k;
+      if (rr < 0 || cc2 < 0 || rr >= H || cc2 >= W) break;
+      if (lock.grid[rr].charAt(cc2) === "#") break;
+      seen[rr + "," + cc2] = 1;
+    }
+  });
+  return seen;
+}
+
+async function sceneGuards() {
+  clearStage();
+  var tc = titleCard("VI", "The Patrol", "two guards, one rhythm, no second chance");
+  await wait(1700);
+  tc.parentNode.removeChild(tc);
+
+  var sc = makeScene();
+  setCaption("watch the cones — then walk the line between them");
+  var lock = LOCKS.guards;
+  var H = lock.grid.length, W = lock.grid[0].length;
+  var CELL = 40;
+
+  var outer = el("div");
+  outer.style.position = "relative";
+  var g = el("div", "g-grid");
+  g.style.gridTemplateColumns = "repeat(" + W + ", " + CELL + "px)";
+  var cellEls = [];
+  var startCell = null, exitCell = null;
+  for (var r = 0; r < H; r++) {
+    cellEls.push([]);
+    for (var c = 0; c < W; c++) {
+      var ch = lock.grid[r].charAt(c);
+      var cell = el("div", "g-cell");
+      if (ch === "#") cell.classList.add("wall");
+      if (ch === "S") { cell.classList.add("start"); startCell = [r, c]; }
+      if (ch === "E") { cell.classList.add("exit"); exitCell = [r, c]; cell.textContent = "◆"; cell.style.color = "var(--gold)"; }
+      g.appendChild(cell);
+      cellEls[r].push(cell);
+    }
+  }
+  outer.appendChild(g);
+  // tokens
+  var guardTokens = lock.guards.map(function () {
+    var tk = el("div", "g-token guard", "◉");
+    outer.appendChild(tk);
+    return tk;
+  });
+  var playerToken = el("div", "g-token player", "◦");
+  outer.appendChild(playerToken);
+  var host = el("div", "analyze-host");
+  sc.appendChild(outer);
+  sc.appendChild(host);
+
+  function placeToken(tk, r, c) {
+    tk.style.left = (c * CELL + CELL / 2 - 13) + "px";
+    tk.style.top = (r * CELL + CELL / 2 - 13) + "px";
+  }
+  // initial positions
+  lock.guards.forEach(function (gd, gi) { placeToken(guardTokens[gi], gd.path[0][0], gd.path[0][1]); });
+  placeToken(playerToken, startCell[0], startCell[1]);
+  // paint initial vision
+  var seen0 = guardsSeenAt(lock, 0);
+  for (var r0 = 0; r0 < H; r0++) for (var c0 = 0; c0 < W; c0++) {
+    if (seen0[r0 + "," + c0]) cellEls[r0][c0].classList.add("seen");
+  }
+  await wait(600);
+
+  var box = analyzePhase(sc);
+  await wait(700);
+  var moves = crackOrThrow(lock);
+  if (!moves) { host.innerHTML = '<div class="lockfail">THE LOCK RESISTED</div>'; await wait(1500); return; }
+  box.parentNode.removeChild(box);
+  setStatus("ROUTE: " + moves.length + " STEPS");
+  setCaption("U D L R — and W to hold your breath");
+
+  var DIRS = { U: [-1, 0], D: [1, 0], L: [0, -1], R: [0, 1], W: [0, 0] };
+  var pr = startCell[0], pc = startCell[1];
+  var gen0 = Film.gen;
+  for (var t = 1; t <= moves.length; t++) {
+    // guards move + vision repaint
+    lock.guards.forEach(function (gd, gi) {
+      var pos = gd.path[t % gd.path.length];
+      placeToken(guardTokens[gi], pos[0], pos[1]);
+    });
+    var seenT = guardsSeenAt(lock, t);
+    for (var r2 = 0; r2 < H; r2++) for (var c2 = 0; c2 < W; c2++) {
+      if (seenT[r2 + "," + c2]) cellEls[r2][c2].classList.add("seen");
+      else cellEls[r2][c2].classList.remove("seen");
+    }
+    AudioSys.tick();
+    await wait(300);
+    // player moves
+    var mv = moves.charAt(t - 1);
+    var d = DIRS[mv] || [0, 0];
+    pr += d[0]; pc += d[1];
+    placeToken(playerToken, pr, pc);
+    if (mv === "W") { playerToken.style.opacity = "0.4"; } else { playerToken.style.opacity = "1"; }
+    await wait(140);
+    if (Film.gen !== gen0) return;
+  }
+  AudioSys.success();
+  setCaption("between two cones of light — through the door like smoke");
+  await wait(1600);
+}
+
+/* =====================================================================
+   SCENE 7 — CRATES: the store room
+   ===================================================================== */
+
+async function sceneCrates() {
+  clearStage();
+  var tc = titleCard("VII", "The Store Room", "four crates, two slots, one way through");
+  await wait(1700);
+  tc.parentNode.removeChild(tc);
+
+  var sc = makeScene();
+  setCaption("push every crate onto its mark — the floor plan is the only map");
+  var lock = LOCKS.crates;
+  var rows = lock.grid;
+  var H = rows.length, W = Math.max.apply(null, rows.map(function (r) { return r.length; }));
+  var CELL = 52;
+
+  var outer = el("div");
+  outer.style.position = "relative";
+  var g = el("div", "c-grid");
+  g.style.gridTemplateColumns = "repeat(" + W + ", " + CELL + "px)";
+  var crates = {};   // "r,c" -> token
+  var targets = {};
+  var playerStart = null;
+  for (var r = 0; r < H; r++) {
+    for (var c = 0; c < W; c++) {
+      var ch = rows[r].charAt(c) || "#";
+      var cell = el("div", "c-cell");
+      if (ch === "#") cell.classList.add("wall");
+      if (ch === "." || ch === "*" || ch === "+") { cell.classList.add("target"); targets[r + "," + c] = 1; }
+      g.appendChild(cell);
+    }
+  }
+  outer.appendChild(g);
+  // crate tokens
+  var crateList = [];
+  for (var r2 = 0; r2 < H; r2++) for (var c2 = 0; c2 < W; c2++) {
+    var ch2 = rows[r2].charAt(c2) || "#";
+    if (ch2 === "$" || ch2 === "*") {
+      var tk = el("div", "c-token crate", "▣");
+      tk.style.left = (c2 * CELL + 4) + "px";
+      tk.style.top = (r2 * CELL + 4) + "px";
+      if (ch2 === "*") tk.classList.add("onTarget");
+      outer.appendChild(tk);
+      crates[r2 + "," + c2] = tk;
+      crateList.push([r2, c2]);
+    }
+    if (ch2 === "@" || ch2 === "+") playerStart = [r2, c2];
+  }
+  var playerTk = el("div", "c-token player", "◦");
+  playerTk.style.left = (playerStart[1] * CELL + 11) + "px";
+  playerTk.style.top = (playerStart[0] * CELL + 11) + "px";
+  outer.appendChild(playerTk);
+  var host = el("div", "analyze-host");
+  sc.appendChild(outer);
+  sc.appendChild(host);
+  await wait(600);
+
+  var box = analyzePhase(sc);
+  await wait(700);
+  var moves = crackOrThrow(lock);
+  if (!moves) { host.innerHTML = '<div class="lockfail">THE LOCK RESISTED</div>'; await wait(1500); return; }
+  box.parentNode.removeChild(box);
+  setStatus("PUSH SEQUENCE: " + moves.length);
+
+  // simulate + animate
+  var pr = playerStart[0], pc = playerStart[1];
+  var DIRS = { U: [-1, 0], D: [1, 0], L: [0, -1], R: [0, 1] };
+  var gen0 = Film.gen;
+  for (var i = 0; i < moves.length; i++) {
+    var d = DIRS[moves.charAt(i)];
+    if (!d) continue;
+    var nr = pr + d[0], nc = pc + d[1];
+    var key = nr + "," + nc;
+    if (crates[key]) {
+      var br = nr + d[0], bc = nc + d[1];
+      var bkey = br + "," + bc;
+      var ctk = crates[key];
+      delete crates[key];
+      crates[bkey] = ctk;
+      ctk.style.left = (bc * CELL + 4) + "px";
+      ctk.style.top = (br * CELL + 4) + "px";
+      if (targets[bkey]) ctk.classList.add("onTarget");
+      AudioSys.thud();
+    }
+    pr = nr; pc = nc;
+    playerTk.style.left = (pc * CELL + 11) + "px";
+    playerTk.style.top = (pr * CELL + 11) + "px";
+    await wait(280);
+    if (Film.gen !== gen0) return;
+  }
+  AudioSys.success();
+  setCaption("the crates settle into their marks — the floor clicks flat");
+  await wait(1700);
+}
+
+/* =====================================================================
+   SCENE 8 — LOOT: the vault floor
+   ===================================================================== */
+
+async function sceneLoot() {
+  clearStage();
+  var tc = titleCard("VIII", "The Vault Floor", "greed is a geometry problem");
+  await wait(1700);
+  tc.parentNode.removeChild(tc);
+
+  var sc = makeScene();
+  setCaption("the bag is small, the floor is rich — take the perfect haul");
+  var lock = LOCKS.loot;
+  var items = lock.items;
+
+  var table = el("div", "loot-table");
+  var head = el("div", "loot-row head");
+  head.innerHTML = "<span></span><span>Item</span><span>Weight</span><span>Volume</span><span style='text-align:right'>Gold</span>";
+  table.appendChild(head);
+  var rowEls = [];
+  items.forEach(function (it, i) {
+    var row = el("div", "loot-row");
+    row.innerHTML =
+      "<span class='chk'>☐</span>" +
+      "<span>" + (LOOT_NAMES[i % LOOT_NAMES.length]) + "</span>" +
+      "<span>" + it.w + "</span>" +
+      "<span>" + it.v + "</span>" +
+      "<span style='text-align:right'>" + it.gold + "</span>";
+    table.appendChild(row);
+    rowEls.push(row);
+  });
+  var capRow = el("div", "loot-cap");
+  var wBar = el("div", "cap-bar"); var wFill = el("div", "fill"); wBar.appendChild(wFill);
+  var vBar = el("div", "cap-bar"); var vFill = el("div", "fill"); vBar.appendChild(vFill);
+  var wLabel = el("div", "cap-label", "WEIGHT 0 / " + lock.weight);
+  var vLabel = el("div", "cap-label", "VOLUME 0 / " + lock.volume);
+  capRow.appendChild(wLabel); capRow.appendChild(wBar);
+  capRow.appendChild(vLabel); capRow.appendChild(vBar);
+  var total = el("div", "loot-total", "&nbsp;");
+  var host = el("div", "analyze-host");
+  sc.appendChild(table);
+  sc.appendChild(capRow);
+  sc.appendChild(total);
+  sc.appendChild(host);
+  await wait(600);
+
+  var box = analyzePhase(sc);
+  await wait(700);
+  var take = crackOrThrow(lock);
+  if (!take) { host.innerHTML = '<div class="lockfail">THE LOCK RESISTED</div>'; await wait(1500); return; }
+  box.parentNode.removeChild(box);
+  setStatus("OPTIMAL HAUL");
+
+  var tw = 0, tv = 0, tg = 0;
+  var countIv = null;
+  for (var i = 0; i < take.length; i++) {
+    var idx = take[i];
+    var it = items[idx];
+    rowEls[idx].classList.add("taken");
+    rowEls[idx].querySelector(".chk").textContent = "✔";
+    AudioSys.ching();
+    tw += it.w; tv += it.v; tg += it.gold;
+    wFill.style.width = Math.min(100, (tw / lock.weight) * 100) + "%";
+    vFill.style.width = Math.min(100, (tv / lock.volume) * 100) + "%";
+    wLabel.textContent = "WEIGHT " + tw + " / " + lock.weight;
+    vLabel.textContent = "VOLUME " + tv + " / " + lock.volume;
+    // count up the total
+    if (countIv) clearInterval(countIv);
+    countIv = (function (target) {
+      var shown = 0;
+      var step = Math.max(1, Math.floor(target / 24));
+      var iv = setInterval(function () {
+        shown = Math.min(target, shown + step);
+        total.textContent = "◆ " + shown + " GOLD";
+        if (shown >= target) clearInterval(iv);
+      }, 30);
+    })(tg);
+    await wait(520);
+  }
+  if (countIv) clearInterval(countIv);
+  AudioSys.success();
+  setCaption("every ounce accounted for — the bag is full, the conscience is not");
+  await wait(1800);
+}
+
+/* =====================================================================
+   FINALE — the vault
+   ===================================================================== */
+
+async function finale() {
+  clearStage();
+  Film.idx = 8;
+  renderProgress();
+  var sc = makeScene();
+  sc.classList.add("vault-scene");
+  setCaption("");
+
+  var doorWrap = el("div");
+  doorWrap.style.position = "relative";
+  var door = el("div", "vault-door");
+  var wheel = el("div", "vault-wheel");
+  for (var i = 0; i < 4; i++) {
+    var spoke = el("div", "spoke");
+    spoke.style.transform = "rotate(" + (i * 45) + "deg)";
+    wheel.appendChild(spoke);
+  }
+  door.appendChild(wheel);
+  var light = el("div", "vault-light");
+  doorWrap.appendChild(door);
+  doorWrap.appendChild(light);
+  var finText = el("div", "fin-text");
+  finText.innerHTML = "<h1>THE HEIST</h1><p>eight locks · one night · clean escape</p><p style='margin-top:22px;color:var(--gold);letter-spacing:6px'>FIN</p>";
+  sc.appendChild(doorWrap);
+  sc.appendChild(finText);
+
+  await wait(800);
+  setCaption("the last door — it has been waiting all night");
+  AudioSys.rumble();
+  await wait(1400);
+
+  // spin the wheel
+  AudioSys.clunk();
+  wheel.style.transform = "rotate(720deg)";
+  await wait(2300);
+  AudioSys.clunk();
+  door.classList.add("opening");
+  await wait(600);
+  AudioSys.doorSlide();
+  AudioSys.rumble();
+  // open: shrink the door disc away, reveal light
+  door.style.transition = "transform 2.4s cubic-bezier(0.5, 0, 0.2, 1), opacity 2.4s";
+  door.style.transform = "scale(0.05) rotate(540deg)";
+  door.style.opacity = "0.15";
+  light.classList.add("on");
+  await wait(1200);
+  finText.classList.add("on");
+  AudioSys.bigSuccess();
+  setCaption("");
+  await wait(3600);
+  showEnd();
+}
+
+function showEnd() {
+  Film.paused = true;
+  Film.ended = true;
+  var btn = $("#btnPlay");
+  btn.innerHTML = "&#9654; Play";
+}
+
+/* ---------------- runner ---------------- */
+
+var SCENES = [
+  { run: sceneKeypad },
+  { run: sceneCipher },
+  { run: sceneDials },
+  { run: scenePicture },
+  { run: sceneLasers },
+  { run: sceneGuards },
+  { run: sceneCrates },
+  { run: sceneLoot }
+];
+
+function startRunner(from) {
+  var my = ++Film.runner;
+  (async function () {
+    for (var i = from; i < SCENES.length; i++) {
+      if (my !== Film.runner) return;
+      Film.idx = i;
+      renderProgress();
+      var skipped = false;
+      try {
+        await SCENES[i].run();
+      } catch (e) {
+        if (e !== ABORT) { console.error(e); break; }
+        skipped = true;
+      }
+      if (my !== Film.runner) return;
+      if (skipped) continue;
+      try { await wait(650); } catch (e2) {
+        if (e2 === ABORT) continue;
+        throw e2;
+      }
+      if (my !== Film.runner) return;
+    }
+    if (my !== Film.runner) return;
+    try { await finale(); } catch (e3) {
+      if (e3 === ABORT) showEnd();
+      else console.error(e3);
+    }
+  })();
+}
+
+function doSkip() {
+  if (!Film.started) return;
+  AudioSys.tick();
+  Film.gen++; // aborts the current scene's waits; runner continues at next scene
+}
+
+function doRestart() {
+  AudioSys.tick();
+  Film.gen++;
+  Film.paused = false;
+  Film.started = true;
+  Film.ended = false;
+  updatePlayBtn();
+  clearStage();
+  startRunner(0);
+}
+
+function updatePlayBtn() {
+  var btn = $("#btnPlay");
+  btn.innerHTML = Film.paused ? "&#9654; Play" : "&#10074;&#10074; Pause";
+}
+
+/* ---------------- wiring ---------------- */
+
+document.addEventListener("DOMContentLoaded", function () {
+  renderProgress();
+
+  $("#btnStart").addEventListener("click", function () {
+    AudioSys.init();
+    AudioSys.resume();
+    var ov = $("#startOverlay");
+    if (ov) ov.parentNode.removeChild(ov);
+    Film.started = true;
+    Film.paused = false;
+    updatePlayBtn();
+    startRunner(0);
+  });
+
+  $("#btnPlay").addEventListener("click", function () {
+    if (!Film.started) { $("#btnStart").click(); return; }
+    if (Film.ended) { doRestart(); return; }
+    Film.paused = !Film.paused;
+    AudioSys.resume();
+    updatePlayBtn();
+  });
+
+  $("#btnSkip").addEventListener("click", doSkip);
+  $("#btnRestart").addEventListener("click", doRestart);
+  $("#btnMute").addEventListener("click", function () {
+    AudioSys.init();
+    var m = !AudioSys.muted;
+    AudioSys.setMuted(m);
+    this.innerHTML = m ? "&#128263; Muted" : "&#128266; Sound";
+  });
+
+  document.addEventListener("keydown", function (ev) {
+    if (!Film.started) return;
+    if (ev.code === "Space") { ev.preventDefault(); $("#btnPlay").click(); }
+    else if (ev.key === "s" || ev.key === "S") doSkip();
+    else if (ev.key === "r" || ev.key === "R") doRestart();
+  });
+});
+</script>
+</body>
+</html>

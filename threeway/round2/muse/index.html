@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rubik's Cube — solves itself</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: radial-gradient(1200px 700px at 50% 30%, #2b3245 0%, #141821 55%, #0a0c12 100%);
+    color: #eef1f6; font-family: "Segoe UI", system-ui, -apple-system, Helvetica, Arial, sans-serif;
+    overflow: hidden;
+  }
+  #app { position: fixed; inset: 0; }
+  canvas#scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+  canvas#scene.dragging { cursor: grabbing; }
+  header {
+    position: absolute; top: 16px; left: 50%; transform: translateX(-50%);
+    text-align: center; pointer-events: none; user-select: none; z-index: 3;
+  }
+  header h1 { margin: 0; font-size: clamp(22px, 4vw, 34px); font-weight: 800; letter-spacing: .04em; }
+  header p { margin: 4px 0 0; font-size: 13px; color: #aab3c5; }
+  .panel {
+    position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center;
+    background: rgba(10, 12, 18, .72); border: 1px solid rgba(255,255,255,.12);
+    border-radius: 14px; padding: 12px 14px; backdrop-filter: blur(6px); z-index: 3;
+    max-width: min(96vw, 860px);
+  }
+  button {
+    appearance: none; border: 1px solid rgba(255,255,255,.16); color: #fff;
+    background: linear-gradient(180deg, #3a4a6b, #27334c);
+    font: 700 14px/1 inherit; padding: 11px 18px; border-radius: 10px; cursor: pointer;
+    transition: transform .08s ease, filter .12s ease;
+  }
+  button:hover:not(:disabled) { filter: brightness(1.18); }
+  button:active:not(:disabled) { transform: translateY(1px); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: linear-gradient(180deg, #f2b705, #d89e00); color: #201600; border-color: #ffd34d; }
+  button.primary:hover:not(:disabled) { filter: brightness(1.1); }
+  .speed { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #c8d0dd; }
+  input[type="range"] { width: 130px; accent-color: #f2b705; }
+  #info {
+    position: absolute; top: 16px; left: 16px; z-index: 3; max-width: 340px;
+    background: rgba(10, 12, 18, .66); border: 1px solid rgba(255,255,255,.1);
+    border-radius: 12px; padding: 10px 12px; font-size: 13px; line-height: 1.5;
+  }
+  #info .stat b { color: #ffd34d; }
+  #solution {
+    position: absolute; top: 16px; right: 16px; z-index: 3; width: min(340px, 44vw);
+    background: rgba(10, 12, 18, .66); border: 1px solid rgba(255,255,255,.1);
+    border-radius: 12px; padding: 10px 12px; font-size: 13px;
+  }
+  #solution h2 { margin: 0 0 6px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: #aab3c5; }
+  #solution .meta { color: #c8d0dd; margin-bottom: 6px; }
+  #solution .meta b { color: #ffd34d; }
+  #moves { display: flex; flex-wrap: wrap; gap: 4px; max-height: 180px; overflow-y: auto; }
+  #moves .mv {
+    padding: 3px 7px; border-radius: 6px; background: rgba(255,255,255,.08);
+    font-weight: 700; font-variant-numeric: tabular-nums;
+  }
+  #moves .mv.current { background: #f2b705; color: #201600; box-shadow: 0 0 0 2px #ffd34d, 0 0 14px rgba(242,183,5,.8); }
+  #moves .mv.done { opacity: .45; }
+  #moves .placeholder { opacity: .6; font-weight: 400; }
+  #banner {
+    position: absolute; left: 50%; top: 34%; transform: translate(-50%, -50%) scale(.6);
+    z-index: 4; pointer-events: none; opacity: 0; text-align: center;
+    font-size: clamp(44px, 10vw, 110px); font-weight: 900; letter-spacing: .02em;
+    color: #ffd34d; text-shadow: 0 6px 30px rgba(242,183,5,.55), 0 2px 0 #8a6500;
+  }
+  #banner.show { animation: pop 1.6s cubic-bezier(.2,1.6,.4,1) forwards; }
+  @keyframes pop {
+    0% { opacity: 0; transform: translate(-50%,-50%) scale(.5) rotate(-4deg); }
+    18% { opacity: 1; transform: translate(-50%,-50%) scale(1.08) rotate(2deg); }
+    30% { transform: translate(-50%,-50%) scale(1) rotate(0deg); }
+    80% { opacity: 1; }
+    100% { opacity: 0; transform: translate(-50%,-50%) scale(1.05); }
+  }
+  .hint { position: absolute; left: 16px; bottom: 18px; z-index: 3; font-size: 12px; color: #8f9aaf; user-select: none; }
+  @media (max-width: 720px) {
+    #info, .hint { display: none; }
+    #solution { top: auto; bottom: 96px; width: calc(100vw - 32px); }
+    #moves { max-height: 96px; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <canvas id="scene"></canvas>
+  <header>
+    <h1>RUBIK'S CUBE</h1>
+    <p>Drag the background to orbit &middot; keys U R F D L B turn a face</p>
+  </header>
+
+  <div id="info">
+    <div class="stat">Status: <b id="statusText">Solved</b></div>
+    <div class="stat">Moves made: <b id="moveCount">0</b></div>
+    <div class="stat">Solution length: <b id="solLength">&mdash;</b></div>
+    <div class="stat">Solver time: <b id="solTime">&mdash;</b></div>
+  </div>
+
+  <div id="solution">
+    <h2>Solution</h2>
+    <div class="meta" id="solutionMeta">No solution yet.</div>
+    <div id="moves"><span class="placeholder">Press Solve to see the solution here.</span></div>
+  </div>
+
+  <div id="banner">SOLVED!</div>
+
+  <div class="hint">Shift + key = anticlockwise &nbsp;&middot;&nbsp; Speed controls animation pace.</div>
+
+  <div class="panel">
+    <button id="btnScramble" type="button">Scramble</button>
+    <button id="btnSolve" type="button" class="primary">Solve</button>
+    <button id="btnReset" type="button">Reset</button>
+    <label class="speed">Speed
+      <input id="speedRange" type="range" min="0.5" max="3" step="0.1" value="1">
+      <span id="speedLabel">1.0&times;</span>
+    </label>
+  </div>
+</div>
+
+<script src="solver.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  /* =====================================================================
+     State model
+     Cubies are tracked in integer lattice coordinates.  Each of the 26
+     non-centre pieces has a home position and a current orientation.
+     A move rotates every piece whose position lies in the moving layer
+     about that face's axis.  Animations move a *group* of pieces; the
+     logical state is only committed once a turn completes, so a frame
+     can never show a piece out of place.
+     ===================================================================== */
+
+  var FACES = ['U', 'R', 'F', 'D', 'L', 'B'];
+  var FACE_INDEX = { U: 0, R: 1, F: 2, D: 3, L: 4, B: 5 };
+  var FACE_AXIS = { U: [0, 1, 0], R: [1, 0, 0], F: [0, 0, 1], D: [0, -1, 0], L: [-1, 0, 0], B: [0, 0, -1] };
+  var FACE_PLANE = { U: 1, R: 0, F: 2, D: 1, L: 0, B: 2 }; // coordinate index of the face's normal
+
+  // Rotation of a vector by one clockwise quarter turn as seen from outside.
+  function rotateCW(face, v) {
+    var x = v[0], y = v[1], z = v[2];
+    switch (face) {
+      case 'U': return [-z, y, x];
+      case 'R': return [x, z, -y];
+      case 'F': return [y, -x, z];
+      case 'D': return [z, y, -x];
+      case 'L': return [x, -z, y];
+      case 'B': return [-y, x, z];
+    }
+    return v;
+  }
+  function rotateCCW(face, v) { return rotateCW(face, rotateCW(face, rotateCW(face, v))); }
+  function keyOf(p) { return p[0] + ',' + p[1] + ',' + p[2]; }
+  function inLayer(face, p) { return p[FACE_PLANE[face]] === FACE_AXIS[face][FACE_PLANE[face]]; }
+
+  // Solved-facelet order used by window.cube.facelets().
+  var faceletDefs = [];
+  (function () {
+    var r, c;
+    for (r = 0; r < 3; r++) for (c = 0; c < 3; c++) faceletDefs.push({ pos: [c - 1, 1, -1 + r], n: [0, 1, 0] });
+    for (r = 0; r < 3; r++) for (c = 0; c < 3; c++) faceletDefs.push({ pos: [1, 1 - r, 1 - c], n: [1, 0, 0] });
+    for (r = 0; r < 3; r++) for (c = 0; c < 3; c++) faceletDefs.push({ pos: [c - 1, 1 - r, 1], n: [0, 0, 1] });
+    for (r = 0; r < 3; r++) for (c = 0; c < 3; c++) faceletDefs.push({ pos: [c - 1, -1, 1 - r], n: [0, -1, 0] });
+    for (r = 0; r < 3; r++) for (c = 0; c < 3; c++) faceletDefs.push({ pos: [-1, 1 - r, c - 1], n: [-1, 0, 0] });
+    for (r = 0; r < 3; r++) for (c = 0; c < 3; c++) faceletDefs.push({ pos: [1 - c, 1 - r, -1], n: [0, 0, -1] });
+  })();
+  var defByPos = {};
+  faceletDefs.forEach(function (d, i) { (defByPos[keyOf(d.pos)] = defByPos[keyOf(d.pos)] || []).push(i); });
+  function axisLetter(v) {
+    if (v[0] === 1) return 'R'; if (v[0] === -1) return 'L';
+    if (v[1] === 1) return 'U'; if (v[1] === -1) return 'D';
+    if (v[2] === 1) return 'F'; return 'B';
+  }
+
+  // Build the 26 pieces.  Each piece knows its home position, the
+  // rotations that carry its home axes onto its current axes (stored as
+  // three images), and which faces it shows in its solved state.
+  function makePieces() {
+    var pieces = [];
+    for (var x = -1; x <= 1; x++) for (var y = -1; y <= 1; y++) for (var z = -1; z <= 1; z++) {
+      if (x === 0 && y === 0 && z === 0) continue;
+      // Keep all 26 pieces, including the 6 centres (centres are drawn
+      // too, so their faces keep the right colours in computeFacelets).
+      var p = { home: [x, y, z], pos: [x, y, z], images: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] };
+      pieces.push(p);
+    }
+    return pieces;
+  }
+  var pieces = makePieces();
+
+  // Apply a move to the logical state (position + orientation images).
+  function applyMoveToState(face, turn) { // turn: 1 = CW, 2 = half, 3 = CCW
+    var rot = turn === 1 ? rotateCW : turn === 2 ? function (f, v) { return rotateCW(f, rotateCW(f, v)); }
+      : rotateCCW;
+    pieces.forEach(function (p) {
+      if (!inLayer(face, p.pos)) return;
+      p.pos = rot(face, p.pos);
+      p.images = p.images.map(function (img) { return rot(face, img); });
+    });
+  }
+  function resetState() {
+    pieces.forEach(function (p) {
+      p.pos = p.home.slice();
+      p.images = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+    });
+  }
+  function parseToken(tok) {
+    var face = tok[0].toUpperCase();
+    if (!FACE_INDEX.hasOwnProperty(face)) return null;
+    var turn = tok.length === 1 ? 1 : (tok[1] === '2' ? 2 : 3);
+    return { face: face, turn: turn };
+  }
+  function applyMovesInstant(str) {
+    if (!str || !str.trim()) return;
+    str.trim().split(/\s+/).forEach(function (tok) {
+      var m = parseToken(tok);
+      if (m) applyMoveToState(m.face, m.turn);
+    });
+  }
+
+  // Logical facelets: for each sticker position, find the piece there
+  // and read the colour of the home face whose outward normal is now
+  // pointing along the sticker's normal.
+  function computeFacelets() {
+    var byPos = {};
+    pieces.forEach(function (p) { byPos[keyOf(p.pos)] = p; });
+    var out = new Array(54);
+    faceletDefs.forEach(function (d, idx) {
+      var p = byPos[keyOf(d.pos)];
+      if (!p) { out[idx] = axisLetter(d.n); return; } // should not happen
+      // The sticker's outward normal d.n corresponds to one of the piece's
+      // local axes (plus or minus).  The home colour of that local face is
+      // determined by the sign of the home coordinate along the axis.
+      var homeNormal = null;
+      p.images.forEach(function (img, ax) {
+        if (img[0] === d.n[0] && img[1] === d.n[1] && img[2] === d.n[2]) homeNormal = [ax, 1];
+        else if (img[0] === -d.n[0] && img[1] === -d.n[1] && img[2] === -d.n[2]) homeNormal = [ax, -1];
+      });
+      var ax = homeNormal[0], sign = homeNormal[1];
+      // A local face with outward normal sign*axis shows the colour of the
+      // home face in direction sign*axis (e.g. local -x face = L colour).
+      var col = ax === 0 ? (sign === 1 ? 'R' : 'L')
+              : ax === 1 ? (sign === 1 ? 'U' : 'D')
+              : (sign === 1 ? 'F' : 'B');
+      out[idx] = col;
+    });
+    return out.join('');
+  }
+
+  function isSolvedState() {
+    return computeFacelets() === 'UUUUUUUUURRRRRRRRRFFFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB';
+  }
+
+  /* =====================================================================
+     Software 3D rendering
+     Orthographic projection, painter's algorithm, per-face shading with
+     a key + fill light, rounded-rectangle stickers, and a soft contact
+     shadow.  Every piece is drawn as a dark plastic block whose visible
+     faces are identified by their world-space normal.
+     ===================================================================== */
+
+  var canvas = document.getElementById('scene');
+  var ctx = canvas.getContext('2d');
+  var W = 0, H = 0, DPR = 1;
+
+  var COLORS = {
+    U: '#f7f7f7', R: '#c41e2f', F: '#009b48', D: '#ffd500', L: '#ff5800', B: '#0051ba'
+  };
+  var PLASTIC = '#171a20';
+
+  var view = { yaw: -0.65, pitch: 0.48 }; // orbit angles
+  var animQueue = [];      // pending animated moves
+  var currentAnim = null;  // { face, turn, pieces, t0, dur }
+  var busy = false;        // an animation is running
+  var animSpeed = 1;       // multiplier from the slider
+  var BASE_TURN_MS = 200;
+
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = Math.round(W * DPR);
+    canvas.height = Math.round(H * DPR);
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // Rotation matrices about the camera axes (yaw about Y, pitch about X).
+  function rotatePoint(p) {
+    var cy = Math.cos(view.yaw), sy = Math.sin(view.yaw);
+    var cp = Math.cos(view.pitch), sp = Math.sin(view.pitch);
+    var x = p[0] * cy - p[2] * sy;
+    var z = p[0] * sy + p[2] * cy;
+    var y = p[1] * cp - z * sp;
+    z = p[1] * sp + z * cp;
+    return [x, y, z];
+  }
+  // Project a point to screen coords; z is depth (larger = closer).
+  function project(p, scale, cx, cy) {
+    var q = rotatePoint(p);
+    return [cx + q[0] * scale, cy - q[1] * scale, q[2]];
+  }
+
+  function shade(hex, light) {
+    var n = parseInt(hex.slice(1), 16);
+    var r = Math.round(((n >> 16) & 255) * light), g = Math.round(((n >> 8) & 255) * light), b = Math.round((n & 255) * light);
+    return 'rgb(' + r + ',' + g + ',' + b + ')';
+  }
+  function roundRectPath(x, y, w, h, rad) {
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rad);
+    ctx.arcTo(x + w, y + h, x, y + h, rad);
+    ctx.arcTo(x, y + h, x, y, rad);
+    ctx.arcTo(x, y, x + w, y, rad);
+    ctx.closePath();
+  }
+  function polygon(pts) {
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (var i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.closePath();
+  }
+
+  // Draw one cubie block at lattice position `pos` with orientation
+  // images (world axes).  `spin` optionally rotates the block around a
+  // face axis by `angle` radians (for animation).
+  function drawPiece(p, pos, images, spin, scale, cx, cy) {
+    // Map local point -> world point.
+    function toWorld(local) {
+      var w = [pos[0], pos[1], pos[2]];
+      for (var a = 0; a < 3; a++) {
+        w[0] += local[a] * images[a][0];
+        w[1] += local[a] * images[a][1];
+        w[2] += local[a] * images[a][2];
+      }
+      if (spin) {
+        var rel = [w[0] - spin.center[0], w[1] - spin.center[1], w[2] - spin.center[2]];
+        var ax = spin.axis, ang = spin.angle;
+        var dot = ax[0] * rel[0] + ax[1] * rel[1] + ax[2] * rel[2];
+        var cross = [ax[1] * rel[2] - ax[2] * rel[1], ax[2] * rel[0] - ax[0] * rel[2], ax[0] * rel[1] - ax[1] * rel[0]];
+        var s = Math.sin(ang), c = Math.cos(ang);
+        w = [
+          spin.center[0] + rel[0] * c + cross[0] * s + ax[0] * dot * (1 - c),
+          spin.center[1] + rel[1] * c + cross[1] * s + ax[1] * dot * (1 - c),
+          spin.center[2] + rel[2] * c + cross[2] * s + ax[2] * dot * (1 - c)
+        ];
+      }
+      return w;
+    }
+    // Face definitions: local outward normal + the four corners (CCW when
+    // viewed from outside).
+    var faces = [
+      { n: [1, 0, 0],  corners: [[0.5, 0.5, -0.5], [0.5, 0.5, 0.5], [0.5, -0.5, 0.5], [0.5, -0.5, -0.5]] },
+      { n: [-1, 0, 0], corners: [[-0.5, 0.5, 0.5], [-0.5, 0.5, -0.5], [-0.5, -0.5, -0.5], [-0.5, -0.5, 0.5]] },
+      { n: [0, 1, 0],  corners: [[0.5, 0.5, 0.5], [-0.5, 0.5, 0.5], [-0.5, 0.5, -0.5], [0.5, 0.5, -0.5]] },
+      { n: [0, -1, 0], corners: [[-0.5, -0.5, 0.5], [0.5, -0.5, 0.5], [0.5, -0.5, -0.5], [-0.5, -0.5, -0.5]] },
+      { n: [0, 0, 1],  corners: [[0.5, 0.5, 0.5], [-0.5, 0.5, 0.5], [-0.5, -0.5, 0.5], [0.5, -0.5, 0.5]] },
+      { n: [0, 0, -1], corners: [[-0.5, 0.5, -0.5], [0.5, 0.5, -0.5], [0.5, -0.5, -0.5], [-0.5, -0.5, -0.5]] }
+    ];
+    var faceDraws = [];
+    faces.forEach(function (f) {
+      var axis = f.n[0] !== 0 ? 0 : f.n[1] !== 0 ? 1 : 2;
+      var sign = f.n[axis] === 1 ? 1 : -1;
+      var worldN = images[axis].map(function (v) { return v * sign; });
+      if (spin) {
+        // rotate the normal around the spin axis
+        var dot = spin.axis[0] * worldN[0] + spin.axis[1] * worldN[1] + spin.axis[2] * worldN[2];
+        var cross = [spin.axis[1] * worldN[2] - spin.axis[2] * worldN[1],
+                     spin.axis[2] * worldN[0] - spin.axis[0] * worldN[2],
+                     spin.axis[0] * worldN[1] - spin.axis[1] * worldN[0]];
+        var s = Math.sin(spin.angle), c = Math.cos(spin.angle);
+        worldN = [worldN[0] * c + cross[0] * s + spin.axis[0] * dot * (1 - c),
+                  worldN[1] * c + cross[1] * s + spin.axis[1] * dot * (1 - c),
+                  worldN[2] * c + cross[2] * s + spin.axis[2] * dot * (1 - c)];
+      }
+      var camN = rotatePoint(worldN);
+      if (camN[2] <= 0.02) return; // back-facing: hidden by the block itself
+      var pts = f.corners.map(function (c2) { return project(toWorld(c2), scale, cx, cy); });
+      var depth = (pts[0][2] + pts[1][2] + pts[2][2] + pts[3][2]) / 4;
+      // Sticker test: the piece's home coordinate along the local axis
+      // tells which home face this local face is.  The face is on the
+      // cube's outer surface iff the piece currently sits on that same
+      // side of the cube along the corresponding world axis.  For a
+      // piece in the middle of a turn we test against its *pre-spin*
+      // position, so the sticker never flickers mid-animation.
+      var isSticker = Math.abs(p.home[axis]) === 1 && Math.abs(pos[axis]) === 1 &&
+        images[axis][axis] * sign * pos[axis] > 0;
+      faceDraws.push({ pts: pts, depth: depth, face: f, worldN: worldN, isSticker: isSticker, axis: axis, sign: sign });
+    });
+    faceDraws.sort(function (a, b) { return a.depth - b.depth; });
+    faceDraws.forEach(function (fd) {
+      polygon(fd.pts);
+      // Light: key light from upper-left-front.
+      var light = 0.55 + 0.45 * Math.max(0, (fd.worldN[0] * -0.45 + fd.worldN[1] * 0.75 + fd.worldN[2] * 0.55));
+      if (fd.isSticker) {
+        // Coloured sticker on a plastic slab.
+        var letter = fd.axis === 0 ? (fd.sign === 1 ? 'R' : 'L')
+                   : fd.axis === 1 ? (fd.sign === 1 ? 'U' : 'D')
+                   : (fd.sign === 1 ? 'F' : 'B');
+        ctx.fillStyle = shade(PLASTIC, light);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = Math.max(1, scale * 0.02); ctx.stroke();
+        drawSticker(fd.pts, letter, light, scale);
+      } else {
+        ctx.fillStyle = shade(PLASTIC, light);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.lineWidth = Math.max(1, scale * 0.02); ctx.stroke();
+      }
+    });
+  }
+
+  function drawSticker(pts, letter, light, scale) {
+    // Inset the quad towards its centroid by 20% and draw a rounded,
+    // slightly glossy sticker.
+    var cx = (pts[0][0] + pts[1][0] + pts[2][0] + pts[3][0]) / 4;
+    var cy = (pts[0][1] + pts[1][1] + pts[2][1] + pts[3][1]) / 4;
+    var inset = pts.map(function (p) { return [cx + (p[0] - cx) * 0.8, cy + (p[1] - cy) * 0.8]; });
+    polygon(inset);
+    ctx.fillStyle = shade(COLORS[letter], Math.min(1.05, light + 0.12));
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,.14)';
+    ctx.lineWidth = Math.max(1, scale * 0.015);
+    ctx.stroke();
+    // Gloss highlight along the top edge of the sticker.
+    ctx.beginPath();
+    ctx.moveTo(inset[0][0], inset[0][1]);
+    ctx.lineTo(inset[1][0], inset[1][1]);
+    ctx.strokeStyle = 'rgba(255,255,255,.28)';
+    ctx.lineWidth = Math.max(1, scale * 0.02);
+    ctx.stroke();
+  }
+
+  function drawShadow(scale, cx, cy) {
+    // Soft ellipse beneath the cube, offset by the pitch so it grounds it.
+    ctx.save();
+    ctx.globalAlpha = 0.42;
+    var grad = ctx.createRadialGradient(cx, cy + scale * 1.35, 8, cx, cy + scale * 1.35, scale * 2.3);
+    grad.addColorStop(0, 'rgba(0,0,0,.55)');
+    grad.addColorStop(0.6, 'rgba(0,0,0,.28)');
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + scale * 1.35, scale * 2.3, scale * 0.62, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function render(now) {
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    var scale = Math.min(W, H) * 0.16;
+    var cx = W / 2, cy = H * 0.46;
+    drawShadow(scale, cx, cy);
+
+    var animating = [];
+    var finished = false;
+    if (currentAnim) {
+      var elapsed = now - currentAnim.t0;
+      var k = Math.min(1, elapsed / currentAnim.dur);
+      var eased = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2; // easeInOutQuad
+      var totalAngle = currentAnim.turn === 1 ? Math.PI / 2
+        : currentAnim.turn === 2 ? Math.PI : -Math.PI / 2;
+      var angle = totalAngle * eased;
+      currentAnim.pieces.forEach(function (rec) {
+        animating.push({ piece: rec.piece, pos: rec.pos, images: rec.images,
+          spin: { face: currentAnim.face, axis: FACE_AXIS[currentAnim.face], center: [0, 0, 0], angle: angle } });
+      });
+      if (k >= 1) finished = true;
+    }
+    if (finished) finishAnimation();
+    var all = [];
+    pieces.forEach(function (p) {
+      var isMoving = currentAnim && currentAnim.pieces.some(function (r) { return r.piece === p; });
+      if (!isMoving) all.push({ piece: p, pos: p.pos, images: p.images, spin: null });
+    });
+    animating.forEach(function (a) { all.push(a); });
+    // While a layer turns, the spinning pieces sweep through the space
+    // occupied by stationary pieces, so centre-depth order alone can
+    // flicker.  Draw all stationary pieces first, then the turning layer
+    // on top: the layer is rotating around the cube's surface and reads
+    // correctly from the front, and no piece is ever lost behind another.
+    var stationary = all.filter(function (a) { return !a.spin; });
+    var spinning = all.filter(function (a) { return a.spin; });
+    stationary.sort(function (a, b) { return rotatePoint(a.pos)[2] - rotatePoint(b.pos)[2]; });
+    spinning.sort(function (a, b) { return rotatePoint(a.pos)[2] - rotatePoint(b.pos)[2]; });
+    stationary.concat(spinning).forEach(function (a) {
+      drawPiece(a.piece, a.pos, a.images, a.spin, scale, cx, cy);
+    });
+  }
+
+  /* =====================================================================
+     Animation control
+     ===================================================================== */
+
+  function startNextAnimation() {
+    if (busy || !animQueue.length) return;
+    var move = animQueue.shift();
+    var layer = [];
+    pieces.forEach(function (p) {
+      if (inLayer(move.face, p.pos)) layer.push({ piece: p, pos: p.pos.slice(), images: p.images.map(function (i) { return i.slice(); }) });
+    });
+    currentAnim = { face: move.face, turn: move.turn, pieces: layer, t0: performance.now(), dur: BASE_TURN_MS / animSpeed };
+    busy = true;
+    updateSolutionHighlight();
+  }
+  function finishAnimation() {
+    var move = { face: currentAnim.face, turn: currentAnim.turn };
+    currentAnim = null;
+    busy = false;
+    applyMoveToState(move.face, move.turn);
+    if (pendingCelebrate && isSolvedState()) {
+      pendingCelebrate = false;
+      celebrate();
+    }
+    updateUI();
+    startNextAnimation();
+  }
+  function animateMoves(str) {
+    if (!str || !str.trim()) return;
+    var tokens = str.trim().split(/\s+/);
+    tokens.forEach(function (tok) {
+      var m = parseToken(tok);
+      if (m) animQueue.push(m);
+    });
+    startNextAnimation();
+  }
+
+  /* =====================================================================
+     UI
+     ===================================================================== */
+
+  var moveCount = 0;
+  var pendingCelebrate = false;
+  var solving = false;
+  var currentSolution = null;   // array of tokens
+  var currentSolutionIndex = -1;
+
+  var el = {
+    status: document.getElementById('statusText'),
+    moveCount: document.getElementById('moveCount'),
+    solLength: document.getElementById('solLength'),
+    solTime: document.getElementById('solTime'),
+    solutionMeta: document.getElementById('solutionMeta'),
+    moves: document.getElementById('moves'),
+    banner: document.getElementById('banner'),
+    btnScramble: document.getElementById('btnScramble'),
+    btnSolve: document.getElementById('btnSolve'),
+    btnReset: document.getElementById('btnReset'),
+    speed: document.getElementById('speedRange'),
+    speedLabel: document.getElementById('speedLabel')
+  };
+
+  function updateUI() {
+    el.moveCount.textContent = String(moveCount);
+    el.status.textContent = isSolvedState() ? 'Solved' : (solving ? 'Solving…' : 'Scrambled');
+  }
+  function setSolutionDisplay(tokens, meta) {
+    currentSolution = tokens ? tokens.slice() : null;
+    currentSolutionIndex = -1;
+    if (!tokens || !tokens.length) {
+      el.moves.innerHTML = '<span class="placeholder">Press Solve to see the solution here.</span>';
+      el.solutionMeta.textContent = meta || 'No solution yet.';
+      return;
+    }
+    el.moves.innerHTML = '';
+    tokens.forEach(function (tok, i) {
+      var s = document.createElement('span');
+      s.className = 'mv';
+      s.textContent = tok;
+      s.dataset.index = String(i);
+      el.moves.appendChild(s);
+    });
+    el.solutionMeta.textContent = meta || '';
+  }
+  function updateSolutionHighlight() {
+    if (!currentSolution) return;
+    // The move currently being animated is the last one started.
+    var idx = currentSolution.length - animQueue.length - (currentAnim ? 1 : 0);
+    // When nothing is animating and the queue is empty, nothing is current.
+    if (!currentAnim && !animQueue.length) idx = -1;
+    currentSolutionIndex = idx;
+    Array.prototype.forEach.call(el.moves.children, function (child) {
+      if (!child.dataset || !child.dataset.index) return;
+      var i = Number(child.dataset.index);
+      child.classList.toggle('current', i === idx);
+      child.classList.toggle('done', idx >= 0 && i < idx);
+    });
+  }
+
+  function celebrate() {
+    var banner = el.banner;
+    banner.classList.remove('show');
+    void banner.offsetWidth; // restart the animation
+    banner.classList.add('show');
+    // Confetti: plain-canvas burst of coloured squares/circles.
+    var colors = ['#f7f7f7', '#c41e2f', '#009b48', '#ffd500', '#ff5800', '#0051ba', '#f2b705'];
+    var parts = [];
+    for (var i = 0; i < 140; i++) {
+      parts.push({
+        x: W / 2, y: H * 0.34,
+        vx: (Math.random() - 0.5) * 14, vy: -Math.random() * 11 - 4,
+        g: 0.22, size: 5 + Math.random() * 7,
+        color: colors[i % colors.length], rot: Math.random() * Math.PI, vr: (Math.random() - 0.5) * 0.3,
+        shape: Math.random() < 0.5 ? 'rect' : 'circle', life: 1
+      });
+    }
+    var t0 = performance.now();
+    (function confetti(now) {
+      var dt = Math.min(40, now - (confetti.last || now));
+      confetti.last = now;
+      ctx.save();
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+      parts.forEach(function (pt) {
+        pt.vy += pt.g * (dt / 16.7);
+        pt.x += pt.vx * (dt / 16.7); pt.y += pt.vy * (dt / 16.7);
+        pt.rot += pt.vr * (dt / 16.7);
+        pt.life -= dt / 2400;
+        if (pt.life <= 0) return;
+        ctx.globalAlpha = Math.max(0, pt.life);
+        ctx.fillStyle = pt.color;
+        ctx.save();
+        ctx.translate(pt.x, pt.y);
+        ctx.rotate(pt.rot);
+        if (pt.shape === 'rect') ctx.fillRect(-pt.size / 2, -pt.size / 2, pt.size, pt.size * 0.7);
+        else { ctx.beginPath(); ctx.arc(0, 0, pt.size / 2, 0, Math.PI * 2); ctx.fill(); }
+        ctx.restore();
+      });
+      ctx.restore();
+      if (now - t0 < 2600) requestAnimationFrame(confetti);
+    })(performance.now());
+  }
+
+  function doScramble() {
+    if (busy || animQueue.length) return;
+    var tokens = [];
+    var lastFace = null;
+    for (var i = 0; i < 25; i++) {
+      var face;
+      do { face = FACES[Math.floor(Math.random() * 6)]; } while (face === lastFace);
+      lastFace = face;
+      var suffix = ['', '2', "'"][Math.floor(Math.random() * 3)];
+      tokens.push(face + suffix);
+    }
+    currentSolution = null;
+    setSolutionDisplay(null, 'Scrambled with 25 random moves.');
+    el.solLength.textContent = '—';
+    el.solTime.textContent = '—';
+    moveCount += tokens.length;
+    animateMoves(tokens.join(' '));
+    updateUI();
+  }
+  function doSolve() {
+    if (busy || animQueue.length || solving) return;
+    var facelets = computeFacelets();
+    if (facelets === 'UUUUUUUUURRRRRRRRRFFFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB') {
+      setSolutionDisplay([], 'Already solved — no moves needed.');
+      el.solLength.textContent = '0';
+      el.solTime.textContent = '0 ms';
+      return;
+    }
+    solving = true;
+    el.btnSolve.disabled = true;
+    el.btnScramble.disabled = true;
+    el.btnReset.disabled = true;
+    el.status.textContent = 'Solving…';
+    var t0 = performance.now();
+    setTimeout(function () {
+      var sol = '';
+      try { sol = globalThis.solveCube(facelets) || ''; } catch (e) { sol = ''; }
+      var ms = Math.round(performance.now() - t0);
+      solving = false;
+      el.btnSolve.disabled = false;
+      el.btnScramble.disabled = false;
+      el.btnReset.disabled = false;
+      if (!sol) {
+        setSolutionDisplay(null, 'Could not solve this cube.');
+        el.status.textContent = 'Scrambled';
+        return;
+      }
+      var tokens = sol.trim().split(/\s+/);
+      setSolutionDisplay(tokens, tokens.length + ' moves in ' + ms + ' ms');
+      el.solLength.textContent = String(tokens.length);
+      el.solTime.textContent = ms + ' ms';
+      pendingCelebrate = true;
+      moveCount += tokens.length;
+      animateMoves(sol);
+      updateUI();
+    }, 30);
+  }
+  function doReset() {
+    if (busy || animQueue.length) return;
+    resetState();
+    moveCount = 0;
+    currentSolution = null;
+    setSolutionDisplay(null, 'Reset to the solved cube.');
+    el.solLength.textContent = '—';
+    el.solTime.textContent = '—';
+    pendingCelebrate = false;
+    updateUI();
+  }
+
+  el.btnScramble.addEventListener('click', doScramble);
+  el.btnSolve.addEventListener('click', doSolve);
+  el.btnReset.addEventListener('click', doReset);
+  el.speed.addEventListener('input', function () {
+    animSpeed = Number(el.speed.value) || 1;
+    el.speedLabel.textContent = animSpeed.toFixed(1) + '×';
+    if (currentAnim) currentAnim.dur = BASE_TURN_MS / animSpeed;
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    var k = e.key.toUpperCase();
+    if (!FACE_INDEX.hasOwnProperty(k)) return;
+    if (e.repeat) return;
+    var turn = e.shiftKey ? 3 : 1;
+    var tok = k + (turn === 3 ? "'" : '');
+    if (busy || animQueue.length) return;
+    moveCount++;
+    currentSolution = null;
+    animateMoves(tok);
+    updateUI();
+  });
+
+  /* ---- Orbit: drag the background ---- */
+  var dragging = false, lastX = 0, lastY = 0;
+  canvas.addEventListener('pointerdown', function (e) {
+    dragging = true; lastX = e.clientX; lastY = e.clientY;
+    canvas.classList.add('dragging');
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener('pointermove', function (e) {
+    if (!dragging) return;
+    var dx = e.clientX - lastX, dy = e.clientY - lastY;
+    lastX = e.clientX; lastY = e.clientY;
+    view.yaw -= dx * 0.008;
+    view.pitch += dy * 0.006;
+    view.pitch = Math.max(-1.25, Math.min(1.25, view.pitch));
+  });
+  function endDrag() { dragging = false; canvas.classList.remove('dragging'); }
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', endDrag);
+
+  /* =====================================================================
+     Test hook
+     ===================================================================== */
+  window.cube = {
+    facelets: function () { return computeFacelets(); },
+    apply: function (moves) {
+      animQueue.length = 0;
+      if (currentAnim) { // commit the in-flight turn instantly
+        applyMoveToState(currentAnim.face, currentAnim.turn);
+        currentAnim = null;
+        busy = false;
+      }
+      currentSolution = null;
+      if (typeof moves === 'string' && moves.trim()) {
+        var count = moves.trim().split(/\s+/).length;
+        applyMovesInstant(moves);
+        moveCount += count;
+      }
+      updateUI();
+    },
+    reset: function () {
+      animQueue.length = 0;
+      if (currentAnim) { currentAnim = null; busy = false; }
+      resetState();
+      moveCount = 0;
+      pendingCelebrate = false;
+      currentSolution = null;
+      setSolutionDisplay(null, 'Reset to the solved cube.');
+      el.solLength.textContent = '—';
+      el.solTime.textContent = '—';
+      updateUI();
+    }
+  };
+
+  updateUI();
+  (function frame(now) {
+    render(now);
+    requestAnimationFrame(frame);
+  })(performance.now());
+})();

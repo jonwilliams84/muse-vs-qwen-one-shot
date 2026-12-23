@@ -1,0 +1,28 @@
+Build a 3D Rubik's Cube that solves itself. Plain JavaScript, no libraries, no external files, no network.
+
+SOLVER
+1. solver.js is a classic script, not a module. It sets globalThis.solveCube, a function that takes a cube as text and returns the solution as text.
+2. The cube text is 54 letters, the colours of the stickers, using the letters U R F D L B for the face each colour belongs to. Order: the U face, then R, F, D, L, B. Each face is read row by row, left to right, top to bottom, looking straight at it. U is seen with B at its top edge, D with F at its top edge, and R, F, L, B with U at their top edge. A solved cube is UUUUUUUUURRRRRRRRRFFFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB.
+3. The solution is moves separated by single spaces: U R F D L B, each alone (clockwise quarter turn, looking at that face), with ' (anticlockwise) or with 2 (half turn). Every one counts as one move. A solved cube returns an empty string.
+4. Any setup, such as building tables, may take up to 30 seconds in total. After that each solve must take under 5 seconds.
+
+PAGE
+5. index.html loads solver.js with a script tag and works when opened straight from disk.
+6. It shows a realistic 3D cube: 26 separate pieces with dark plastic bodies, rounded coloured stickers, lighting and a shadow. Dragging the background orbits the view.
+7. Turns are animated smoothly, about 0.2 seconds each, and never leave a piece out of place.
+8. Buttons: Scramble (25 random moves), Solve, Reset, and a speed slider. Keys U R F D L B turn a face, with Shift for anticlockwise.
+9. While solving, show the whole solution with the current move highlighted, the number of moves, and the time the solver took.
+10. When the cube is solved after a Solve, celebrate in a way worth filming.
+
+TEST HOOK
+11. Expose window.cube with:
+    - facelets(): the 54 letters for the cube as it is shown now.
+    - apply(moves): does the moves at once, without animation.
+    - reset(): the solved cube.
+
+HOW IT IS MARKED
+12. 20 hidden cubes, each mixed with 40 random moves, go through solveCube. All 20 must be solved. Fewest moves in total wins, then the least time. A beginner's method takes 100 moves or more. A good solver averages 22 or fewer.
+13. Every kind of move is checked through window.cube, and the buttons and keys are pressed for real.
+14. A person judges rules 6 to 10 by watching and playing.
+
+When everything above is true, stop.

@@ -1,6 +1,8 @@
 # Muse vs Qwen: one shot each
 
-**New: [the rematch](rematch)**, with four new jobs and much tighter prompts.
+**New: [the decider](threeway)**, with six new jobs and a third model, Nemotron.
+
+Also here: [the rematch](rematch), with four jobs and much tighter prompts.
 
 The prompts and the code from a head-to-head between two open-weight coding models: **Muse Glimmer 1.5 30B** and **Qwen4-35B-A3B**. Four jobs, one prompt each, nobody helping.
 

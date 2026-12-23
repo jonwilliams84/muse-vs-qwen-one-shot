@@ -1,0 +1,9 @@
+// independent cube model: stickers as 3D points, so it can't share a table mistake with a solver
+const F = { U: { n: [0, 1, 0], r: [1, 0, 0], d: [0, 0, 1] }, R: { n: [1, 0, 0], r: [0, 0, -1], d: [0, -1, 0] }, F: { n: [0, 0, 1], r: [1, 0, 0], d: [0, -1, 0] }, D: { n: [0, -1, 0], r: [1, 0, 0], d: [0, 0, -1] }, L: { n: [-1, 0, 0], r: [0, 0, 1], d: [0, -1, 0] }, B: { n: [0, 0, -1], r: [-1, 0, 0], d: [0, -1, 0] } };
+const key = (p, n) => p.join() + '|' + n.join(), S = [], at = new Map(); for (const f of 'URFDLB') for (let y = -1; y < 2; y++) for (let x = -1; x < 2; x++) { const { n, r, d } = F[f], p = [0, 1, 2].map(i => n[i] + r[i] * x + d[i] * y); at.set(key(p, n), S.length); S.push([p, n]); }
+const cw = (n, v) => { const c = [n[1] * v[2] - n[2] * v[1], n[2] * v[0] - n[0] * v[2], n[0] * v[1] - n[1] * v[0]], k = n[0] * v[0] + n[1] * v[1] + n[2] * v[2]; return [0, 1, 2].map(i => n[i] * k - c[i] + 0); };
+const M = {}; for (const f of 'URFDLB') { const n = F[f].n; M[f] = S.map(([p, q], i) => p[0] * n[0] + p[1] * n[1] + p[2] * n[2] === 1 ? at.get(key(cw(n, p), cw(n, q))) : i); }
+export const SOLVED = [...'URFDLB'].map(c => c.repeat(9)).join('');
+export function apply(s, moves) { let a = [...s]; for (const m of moves.trim().split(/\s+/).filter(Boolean)) { if (!/^[URFDLB]['2]?$/.test(m)) throw Error('bad move ' + m); for (let k = m[1] === '2' ? 2 : m[1] ? 3 : 1; k--;) { const b = []; M[m[0]].forEach((t, i) => b[t] = a[i]); a = b; } } return a.join(''); }
+export const inverse = m => m.trim().split(/\s+/).reverse().map(x => x[1] === '2' ? x : x[1] ? x[0] : x + "'").join(' ');
+export function mix(seed, n) { let s = seed >>> 0; const r = k => ((s = (Math.imul(s ^ (s >>> 15), 2246822519) + 0x9e3779b9) >>> 0) >>> 8) % k, o = []; r(9); while (o.length < n) { const f = 'URFDLB'[r(6)]; if (o.length && o.at(-1)[0] === f) continue; o.push(f + ['', "'", '2'][r(3)]); } return o.join(' '); }

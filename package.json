@@ -13,7 +13,20 @@
     "rematch:3:qwen": "node rematch/checkers/round3.mjs rematch/round3/qwen/final.html",
     "rematch:3:muse": "node rematch/checkers/round3.mjs rematch/round3/muse/final.html",
     "rematch:4:qwen": "node rematch/checkers/round4.mjs rematch/round4/qwen/final.html rematch/shots-qwen",
-    "rematch:4:muse": "node rematch/checkers/round4.mjs rematch/round4/muse/final.html rematch/shots-muse"
+    "rematch:4:muse": "node rematch/checkers/round4.mjs rematch/round4/muse/final.html rematch/shots-muse",
+    "threeway:2:qwen": "node threeway/checkers/round2.mjs threeway/round2/qwen result-2-qwen.json",
+    "threeway:3:qwen": "node threeway/checkers/round3.mjs threeway/round3/qwen result-3-qwen.json",
+    "threeway:4:qwen": "node threeway/checkers/round4.mjs threeway/round4/qwen result-4-qwen.json",
+    "threeway:6:qwen": "node threeway/checkers/round6.mjs threeway/round6/qwen result-6-qwen.json",
+    "threeway:2:muse": "node threeway/checkers/round2.mjs threeway/round2/muse result-2-muse.json",
+    "threeway:3:muse": "node threeway/checkers/round3.mjs threeway/round3/muse result-3-muse.json",
+    "threeway:4:muse": "node threeway/checkers/round4.mjs threeway/round4/muse result-4-muse.json",
+    "threeway:6:muse": "node threeway/checkers/round6.mjs threeway/round6/muse result-6-muse.json",
+    "threeway:2:nemotron": "node threeway/checkers/round2.mjs threeway/round2/nemotron result-2-nemotron.json",
+    "threeway:3:nemotron": "node threeway/checkers/round3.mjs threeway/round3/nemotron result-3-nemotron.json",
+    "threeway:4:nemotron": "node threeway/checkers/round4.mjs threeway/round4/nemotron result-4-nemotron.json",
+    "threeway:6:nemotron": "node threeway/checkers/round6.mjs threeway/round6/nemotron result-6-nemotron.json",
+    "threeway:1": "node threeway/checkers/round1.mjs threeway/round1/qwen threeway/round1/muse threeway/round1/nemotron"
   },
   "dependencies": {
     "playwright-core": "^1.50.0"

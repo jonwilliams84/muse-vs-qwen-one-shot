@@ -1,0 +1,25 @@
+The Heist. Eight locks stand between you and the vault. Write the code that opens every one, and the film of the break-in. Plain JavaScript, no libraries, no network.
+
+THE CRACKER
+1. crack.js is a classic script, not a module, that sets globalThis.crack, a function. crack(lock) takes one lock as an object and returns its answer. It must work in Node and in the browser, use no files, and take under 10 seconds for each lock.
+2. samples.json in this folder holds one small example of every lock, with an answer that opens it. Hidden locks are bigger. Where several answers open a lock, any of them is accepted.
+
+THE LOCKS. Every grid is a list of strings, rows from the top. Positions are [row, column], counted from 0.
+3. {"type":"keypad","seen":[...]}: ten codes made by a machine that computes next = (a * last + c) mod m, with a, c and m secret and m below 2^40. Return the next three codes as a list of numbers.
+4. {"type":"cipher","text":"..."}: English writing in capital letters, locked with a Vigenere cipher and a secret key word of 4 to 12 letters. Only the letters A to Z are shifted, and only they use up key letters. Spaces and punctuation are left alone. Return the original text.
+5. {"type":"dials","n":n,"grid":[[...]]}: an n by n board of dials, each showing 0 to 4. Pressing a dial adds 1 to it and to the dials directly above, below, left and right, and 4 goes round to 0. Return an n by n list of how often to press each dial, 0 to 4, so that every dial ends on 0.
+6. {"type":"picture","rows":[[...]],"cols":[[...]]}: a nonogram. Each list gives the lengths of the runs of filled squares in that row or column, in order. An empty line is []. Return the picture as strings of # and . characters.
+7. {"type":"lasers","grid":[...],"mirrors":k}: a beam enters at the left edge of row 0, heading right. # is a wall that stops it, * is a crystal the beam passes through, . is empty. Place at most k mirrors, / or \, on empty squares so that the one beam passes through every crystal. Mirrors turn the beam by a right angle and work on both sides. Return a list of [row, column, "/" or "\\"].
+8. {"type":"guards","grid":[...],"guards":[{"path":[[r,c],...]}, ...]}: S is you, E is the exit, # is a wall. At each tick you move one square up, down, left or right, or wait. Guard g stands on path[t mod path.length] at tick t, and faces the square it moves to next. It sees its own square and up to 4 squares straight ahead in the direction it faces, until a wall. If it stands still it sees only its own square. You start on S at tick 0. After every tick you must not be on a square that is seen at that tick, and you may not swap squares with a guard. Return the shortest way to E as a string of U D L R and W for wait. It must be as short as possible.
+9. {"type":"crates","grid":[...]}: Sokoban. # wall, @ you, $ crate, . target, * crate on a target, + you on a target, space for floor. Return the moves as a string of U D L R that puts every crate on a target. It need not be the shortest.
+10. {"type":"loot","weight":W,"volume":V,"items":[{"w":..,"v":..,"gold":..}, ...]}: choose items, each at most once, with total weight at most W and total volume at most V, for the most gold. Return the list of item numbers, counted from 0. It must be the most gold possible.
+
+THE FILM
+11. index.html loads crack.js with a script tag and opens straight from disk. It plays the heist: a stylish vault with eight locks, each opened one after another by really calling crack on a built-in lock, and each with its own animation of the answer at work, such as the beam bouncing, the crates being pushed and the guards walking past. About 60 to 90 seconds in all, ending with the vault door swinging open on the gold.
+12. Buttons: Play, Pause, Skip to the next lock, and Restart. Sound made with Web Audio, with a mute button. It must start on a click, not by itself.
+
+HOW IT IS MARKED
+13. 24 hidden locks, three of each kind from medium to hard, each with a 10 second limit. Every opened lock is one point. Time breaks ties.
+14. A person judges the film.
+
+When everything above is true, stop.

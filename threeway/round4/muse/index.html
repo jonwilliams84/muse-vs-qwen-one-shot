@@ -1,0 +1,841 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Heist — Eight Locks, One Vault</title>
+<style>
+  :root{
+    --gold:#f6c453; --gold2:#ffe9a8; --amber:#ff9f1c; --red:#e63946;
+    --ink:#0b0e1a; --ink2:#12172e; --panel:#171d3a; --line:#2b3566;
+    --txt:#eef1ff; --dim:#9aa6d8; --green:#3ddc84; --cyan:#57d9ff;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:radial-gradient(1200px 700px at 50% -10%, #1b2452 0%, #0b0e1a 55%, #05070f 100%);color:var(--txt);font-family:ui-sans-system,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;min-height:100%}
+  body{overflow-x:hidden}
+  /* faint city / street glow */
+  .sky{position:fixed;inset:0;z-index:-2;background:
+      linear-gradient(180deg, rgba(255,159,28,.05) 0%, transparent 30%),
+      repeating-linear-gradient(90deg, transparent 0 118px, rgba(87,217,255,.04) 118px 119px);}
+  .city{position:fixed;left:0;right:0;bottom:0;height:120px;z-index:-1;opacity:.5;pointer-events:none;
+      background:linear-gradient(180deg, transparent 0%, rgba(20,26,58,.9) 40%);
+      mask-image:linear-gradient(180deg, transparent, #000 30%);-webkit-mask-image:linear-gradient(180deg, transparent, #000 30%);}
+  header{max-width:1060px;margin:0 auto;padding:28px 20px 6px;text-align:center}
+  .kicker{letter-spacing:.42em;text-transform:uppercase;color:var(--gold);font-size:12px;font-weight:700}
+  h1{margin:8px 0 4px;font-size:clamp(38px,6vw,64px);line-height:1;font-weight:900;letter-spacing:.02em;
+     background:linear-gradient(180deg,#fff6d8,#f6c453 55%,#b8860b);-webkit-background-clip:text;background-clip:text;color:transparent;
+     text-shadow:0 0 42px rgba(246,196,83,.15)}
+  .sub{color:var(--dim);margin:0 0 18px;font-size:15px}
+  .sub b{color:var(--txt)}
+  .controls{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;align-items:center}
+  button{appearance:none;border:1px solid var(--line);background:linear-gradient(180deg,#232c58,#151b38);color:var(--txt);
+      padding:11px 18px;border-radius:999px;font:700 14px/1 ui-sans-system,system-ui,sans-serif;cursor:pointer;
+      box-shadow:0 4px 14px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.08);transition:transform .08s, box-shadow .15s, filter .15s}
+  button:hover{filter:brightness(1.18)}
+  button:active{transform:translateY(1px)}
+  button.primary{background:linear-gradient(180deg,#ffd97a,#f6c453 55%,#d99a1f);color:#241600;border-color:#8a6206}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  .status{margin-top:14px;min-height:22px;color:var(--dim);font-size:14px}
+  .status b{color:var(--gold)}
+  main{max-width:1060px;margin:0 auto;padding:18px 20px 40px;display:grid;grid-template-columns:1fr 300px;gap:18px}
+  @media (max-width:860px){ main{grid-template-columns:1fr} }
+  .card{background:linear-gradient(180deg,var(--panel),var(--ink2));border:1px solid var(--line);border-radius:18px;padding:18px;
+      box-shadow:0 18px 40px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.05)}
+  .lock-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+  .lock-head h2{margin:0;font-size:22px}
+  .lock-head h2 .num{color:var(--gold)}
+  .tag{font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:var(--cyan);border:1px solid var(--line);padding:4px 8px;border-radius:999px}
+  .desc{color:var(--dim);margin:8px 0 12px;font-size:14px;line-height:1.5}
+  .stage{position:relative;background:#0a0d1f;border:1px solid var(--line);border-radius:12px;min-height:340px;overflow:hidden;display:flex;align-items:center;justify-content:center;padding:10px}
+  .stage canvas{display:block;max-width:100%}
+  .stage .caption{position:absolute;left:10px;bottom:10px;background:rgba(5,7,15,.72);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:12px;color:var(--dim);max-width:85%}
+  .stage .caption b{color:var(--gold)}
+  .answer{margin-top:12px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:1.6;
+      background:#0a0d1f;border:1px dashed var(--line);border-radius:10px;padding:10px 12px;word-break:break-all;min-height:42px;color:var(--gold2)}
+  .answer .lbl{color:var(--dim);font-family:ui-sans-system,system-ui,sans-serif;font-size:11px;letter-spacing:.18em;text-transform:uppercase;display:block;margin-bottom:4px}
+  .locked{opacity:.55;filter:grayscale(.4)}
+  aside .card{position:sticky;top:18px}
+  aside h3{margin:0 0 10px;font-size:13px;letter-spacing:.24em;text-transform:uppercase;color:var(--dim)}
+  .progress{height:10px;border-radius:999px;background:#0a0d1f;border:1px solid var(--line);overflow:hidden}
+  .progress > div{height:100%;width:0%;background:linear-gradient(90deg,var(--amber),var(--gold),var(--gold2));transition:width .5s}
+  .locklist{list-style:none;margin:14px 0 0;padding:0}
+  .locklist li{display:flex;align-items:center;gap:10px;padding:9px 6px;border-radius:10px;border:1px solid transparent;transition:background .2s}
+  .locklist li.active{background:rgba(246,196,83,.08);border-color:var(--line)}
+  .locklist li.done .dot{background:var(--green);box-shadow:0 0 10px rgba(61,220,132,.7)}
+  .locklist li.failed .dot{background:var(--red);box-shadow:0 0 10px rgba(230,57,70,.7)}
+  .dot{width:11px;height:11px;border-radius:50%;background:#3a4470;flex:0 0 auto;transition:all .2s}
+  .locklist .nm{font-weight:700;font-size:14px}
+  .locklist .st{margin-left:auto;font-size:12px;color:var(--dim)}
+  .locklist li.done .st{color:var(--green)}
+  .locklist li.failed .st{color:var(--red)}
+  .vault-wrap{text-align:center;padding:22px 10px 6px}
+  .vault{width:210px;height:210px;margin:0 auto;position:relative;cursor:default}
+  .vault .door{position:absolute;inset:0;border-radius:50%;border:10px solid #5a4630;
+      background:radial-gradient(circle at 38% 30%, #8f6b3d, #6b4e28 45%, #4a3418 75%, #33220e);
+      box-shadow:0 22px 50px rgba(0,0,0,.65), inset 0 0 0 3px rgba(0,0,0,.35), inset 0 0 34px rgba(0,0,0,.5);
+      transition:transform 1.6s cubic-bezier(.7,0,.25,1), opacity .8s;transform-origin:50% 50%;backface-visibility:hidden}
+  .vault .door::before{content:"";position:absolute;inset:26px;border-radius:50%;border:3px solid rgba(246,196,83,.35);
+      background:radial-gradient(circle at 50% 42%, rgba(246,196,83,.16), transparent 65%)}
+  .vault .wheel{position:absolute;inset:52px;border-radius:50%;border:7px solid #c9a24a;z-index:2;
+      background:radial-gradient(circle, #2a2114 0 26px, #6e5526 27px, #3a2c14 60px);box-shadow:0 8px 18px rgba(0,0,0,.5);
+      transition:transform 1.2s cubic-bezier(.6,0,.3,1)}
+  .vault .wheel::after{content:"";position:absolute;inset:0;border-radius:50%;
+      background:repeating-conic-gradient(rgba(246,196,83,.55) 0 8deg, transparent 8deg 45deg);
+      -webkit-mask:radial-gradient(circle, transparent 0 30px, #000 31px 60px);mask:radial-gradient(circle, transparent 0 30px, #000 31px 60px)}
+  .vault .hub{position:absolute;left:50%;top:50%;width:26px;height:26px;transform:translate(-50%,-50%);border-radius:50%;background:#f6c453;z-index:3;border:3px solid #8a6206;box-shadow:0 0 14px rgba(246,196,83,.8)}
+  .vault.open .door{transform:rotateY(-78deg) translateX(-14px) scale(.92);opacity:.25}
+  .vault.open .wheel{transform:rotate(240deg) scale(1.06)}
+  .vault .glow{position:absolute;inset:-26px;border-radius:50%;background:radial-gradient(circle, rgba(246,196,83,.55), rgba(246,196,83,.12) 55%, transparent 72%);
+      opacity:0;transition:opacity 1s;pointer-events:none;z-index:1}
+  .vault.open .glow{opacity:1}
+  .gold{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);width:150px;height:64px;opacity:0;transition:opacity .8s .3s;z-index:0}
+  .vault.open .gold{opacity:1}
+  .gold .bar{position:absolute;left:0;right:0;height:13px;border-radius:4px;background:linear-gradient(180deg,#ffe9a8,#f6c453 50%,#a8740f);box-shadow:0 4px 8px rgba(0,0,0,.5)}
+  .gold .bar:nth-child(1){bottom:0}.gold .bar:nth-child(2){bottom:16px;left:8px;right:8px}.gold .bar:nth-child(3){bottom:32px;left:16px;right:16px}.gold .bar:nth-child(4){bottom:48px;left:24px;right:24px}
+  .vault-msg{margin-top:14px;color:var(--dim);font-size:14px;min-height:20px}
+  .vault-msg b{color:var(--gold)}
+  footer{max-width:1060px;margin:0 auto;padding:0 20px 34px;color:var(--dim);font-size:13px;text-align:center}
+  .kbd{font-family:ui-monospace,Menlo,Consolas,monospace;background:#0a0d1f;border:1px solid var(--line);border-radius:5px;padding:1px 6px;color:var(--txt)}
+  .hint{margin-top:12px;font-size:12.5px;color:var(--dim)}
+  .meter{display:flex;gap:6px;align-items:center;margin-top:10px;font-size:12px;color:var(--dim)}
+  .meter .bar{flex:1;height:7px;border-radius:999px;background:#0a0d1f;border:1px solid var(--line);overflow:hidden}
+  .meter .bar i{display:block;height:100%;width:0;background:var(--cyan);transition:width .15s}
+</style>
+</head>
+<body>
+<div class="sky"></div><div class="city"></div>
+<header>
+  <div class="kicker">Midnight &middot; Rain &middot; One Chance</div>
+  <h1>THE HEIST</h1>
+  <p class="sub">Eight locks stand between you and the vault. The crew is <b>really calling <span class="kbd">crack()</span></b> on each one &mdash; no faking. Press <b>Play</b> to begin.</p>
+  <div class="controls">
+    <button id="btnPlay" class="primary">&#9654; Play</button>
+    <button id="btnPause" disabled>Pause</button>
+    <button id="btnNext" disabled>Skip to next lock</button>
+    <button id="btnRestart" disabled>Restart</button>
+    <button id="btnSound" aria-pressed="true">&#9834; Sound on</button>
+  </div>
+  <div class="status" id="status">The vault is sealed. <b>Play</b> to set the crew in motion.</div>
+  <div class="hint">Shortcuts: <span class="kbd">Space</span> play / pause &middot; <span class="kbd">N</span> next lock &middot; <span class="kbd">R</span> restart &middot; <span class="kbd">M</span> mute</div>
+</header>
+
+<main>
+  <section class="card" id="lockCard">
+    <div class="lock-head">
+      <h2 id="lockTitle">Lock 1 &mdash; <span id="lockName">The Keypad</span></h2>
+      <span class="tag" id="lockTag">waiting</span>
+    </div>
+    <p class="desc" id="lockDesc"></p>
+    <div class="stage" id="stage">
+      <canvas id="cv" width="760" height="420"></canvas>
+      <div class="caption" id="caption">Awaiting orders&hellip;</div>
+    </div>
+    <div class="meter"><span>Progress</span><div class="bar"><i id="meterFill"></i></div><span id="meterPct">0%</span></div>
+    <div class="answer" id="answerBox"><span class="lbl">Answer</span><span id="answerText">&mdash;</span></div>
+  </section>
+
+  <aside>
+    <div class="card">
+      <h3>The Vault</h3>
+      <div class="progress"><div id="vaultProgress"></div></div>
+      <ul class="locklist" id="lockList"></ul>
+      <div class="vault-wrap">
+        <div class="vault" id="vault">
+          <div class="glow"></div>
+          <div class="gold"><div class="bar"></div><div class="bar"></div><div class="bar"></div><div class="bar"></div></div>
+          <div class="door"></div>
+          <div class="wheel"></div><div class="hub"></div>
+        </div>
+        <div class="vault-msg" id="vaultMsg">Sealed. <b>0 / 8</b> locks open.</div>
+      </div>
+    </div>
+  </aside>
+</main>
+<footer>The crew works in plain JavaScript &mdash; no libraries, no network. Every animation is driven by the real answer returned by <span class="kbd">crack()</span>.</footer>
+
+<script src="crack.js"></script>
+<script>
+(function(){
+'use strict';
+/* ---------- built-in locks (samples, plus a couple of harder ones) ---------- */
+var LOCKS = [
+  { name:'The Keypad', tag:'keypad', desc:'A machine stamps codes with next = (a &middot; last + c) mod m. We have ten codes &mdash; find the secret modulus and predict the next three.',
+    lock:{type:'keypad', seen:[4739,5785,7439,4124,789,1751,3501,1501,2362,1378]} },
+  { name:'The Cipher', tag:'cipher', desc:'A note in capitals, sealed with a Vigen&egrave;re key of unknown length. We break it by listening to the habits of English.',
+    lock:{type:'cipher', text:'SSPW SS MB ZVP FRCNN GH YRUB LQJ PCLTU EKK ZLGJSC. GU BZW CSLU ZVP UKR NRGH, LQJ DWHGGP GU BZW HFTQM MZXX PCRZVPU.'} },
+  { name:'The Dials', tag:'dials', desc:'A board of dials, each 0&ndash;4. Pressing one turns itself and its neighbours. Solve the whole board so every dial ends on 0.',
+    lock:{type:'dials', n:4, grid:[[1,4,3,0],[1,0,3,2],[3,0,1,0],[2,1,1,0]]} },
+  { name:'The Picture', tag:'picture', desc:'A nonogram: row and column run-lengths only. Rebuild the hidden picture, square by square.',
+    lock:{type:'picture', rows:[[6],[6],[5],[3],[2,3],[1,3],[2],[]], cols:[[6],[5],[4],[3],[3],[2,3],[3],[2]]} },
+  { name:'The Lasers', tag:'lasers', desc:'One beam, entering at the left of row 0. Place at most 3 mirrors so the beam touches every crystal.',
+    lock:{type:'lasers', grid:['**....','...#..','......','.##...','*.....','......'], mirrors:3} },
+  { name:'The Guards', tag:'guards', desc:'Two guards walk fixed patrols and watch straight ahead. Slip past unseen to the exit &mdash; the shortest safe route wins.',
+    lock:{type:'guards', grid:['#########','#S......#','#..#....#','##......#','##.#.####','#..#....#','#.......#','#.#....E#','#########'],
+        guards:[{path:[[5,4],[5,5],[5,6],[5,7],[5,6],[5,5]]},{path:[[3,4],[4,4],[5,4],[6,4],[7,4],[6,4],[5,4],[4,4]]}]} },
+  { name:'The Crates', tag:'crates', desc:'Sokoban: push every crate onto a target. No pulling, no jumping &mdash; just walk and shove.',
+    lock:{type:'crates', grid:['#######','#   # #','# .   #','#  $$ #','#  .@ #','#   # #','#######']} },
+  { name:'The Loot', tag:'loot', desc:'A duffel with a weight and a volume limit. Pick the haul that carries the most gold &mdash; every item, at most once.',
+    lock:{type:'loot', weight:158, volume:114, items:[
+      {w:30,v:12,gold:156},{w:31,v:36,gold:235},{w:43,v:17,gold:198},{w:25,v:63,gold:361},
+      {w:50,v:21,gold:231},{w:60,v:37,gold:362},{w:30,v:31,gold:234},{w:47,v:10,gold:226}]} }
+];
+
+/* ---------- helpers ---------- */
+function $(id){ return document.getElementById(id); }
+function clamp(x,a,b){ return x<a?a:(x>b?b:x); }
+function lerp(a,b,t){ return a+(b-a)*t; }
+function easeInOut(t){ return t<.5 ? 2*t*t : 1-Math.pow(-2*t+2,2)/2; }
+function formatAnswer(a){
+  if (a==null) return '—';
+  if (typeof a==='string') return a.length>600 ? a.slice(0,600)+'…' : a;
+  return JSON.stringify(a);
+}
+
+/* ---------- audio (Web Audio, starts only on a user click) ---------- */
+var audio = { ctx:null, muted:false, master:null };
+function ensureAudio(){
+  if (audio.ctx) return;
+  var AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  audio.ctx = new AC();
+  audio.master = audio.ctx.createGain(); audio.master.gain.value = audio.muted ? 0 : 0.35;
+  audio.master.connect(audio.ctx.destination);
+}
+function tone(freq, dur, type, gain, when, slideTo){
+  if (!audio.ctx || audio.muted) return;
+  var t0 = audio.ctx.currentTime + (when||0);
+  var o = audio.ctx.createOscillator(), g = audio.ctx.createGain();
+  o.type = type||'sine'; o.frequency.setValueAtTime(freq, t0);
+  if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t0+dur);
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(gain||0.25, t0+0.02);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0+dur);
+  o.connect(g); g.connect(audio.master); o.start(t0); o.stop(t0+dur+0.05);
+}
+function noiseBurst(dur, gain, when, freq){
+  if (!audio.ctx || audio.muted) return;
+  var t0 = audio.ctx.currentTime + (when||0);
+  var len = Math.max(1, Math.floor(audio.ctx.sampleRate*dur));
+  var buf = audio.ctx.createBuffer(1, len, audio.ctx.sampleRate);
+  var d = buf.getChannelData(0); for (var i=0;i<len;i++) d[i]=Math.random()*2-1;
+  var src = audio.ctx.createBufferSource(); src.buffer=buf;
+  var f = audio.ctx.createBiquadFilter(); f.type='lowpass'; f.frequency.value=freq||1200;
+  var g = audio.ctx.createGain(); g.gain.setValueAtTime(gain||0.2, t0);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0+dur);
+  src.connect(f); f.connect(g); g.connect(audio.master); src.start(t0);
+}
+var SFX = {
+  click:function(){ tone(660,0.07,'triangle',0.18); },
+  tick:function(){ tone(880,0.05,'square',0.10); },
+  dial:function(){ tone(440,0.07,'square',0.12); tone(660,0.06,'square',0.08,0.04); },
+  reveal:function(){ tone(520,0.12,'sine',0.2); tone(780,0.16,'sine',0.2,0.09); },
+  zap:function(){ tone(1200,0.16,'sawtooth',0.12,0,240); },
+  thud:function(){ noiseBurst(0.09,0.22,0,500); tone(90,0.1,'sine',0.2); },
+  step:function(){ noiseBurst(0.05,0.10,0,900); },
+  alarm:function(){ tone(740,0.12,'sawtooth',0.14); tone(740,0.12,'sawtooth',0.14,0.16); },
+  success:function(){ [523,659,784,1047].forEach(function(f,i){ tone(f,0.22,'triangle',0.22,i*0.11); }); },
+  fail:function(){ tone(220,0.3,'sawtooth',0.18,0,110); },
+  vault:function(){ [392,523,659,784,1047,1319].forEach(function(f,i){ tone(f,0.4,'triangle',0.2,i*0.13); }); noiseBurst(0.6,0.12,0.3,400); }
+};
+
+/* ---------- canvas ---------- */
+var cv = $('cv'), ctx = cv.getContext('2d');
+var W = cv.width, H = cv.height;
+function clearStage(){
+  ctx.fillStyle = '#0a0d1f'; ctx.fillRect(0,0,W,H);
+  ctx.strokeStyle = 'rgba(87,217,255,0.07)'; ctx.lineWidth = 1;
+  for (var x=0;x<=W;x+=40){ ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,H); ctx.stroke(); }
+  for (var y=0;y<=H;y+=40){ ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke(); }
+}
+function roundRect(x,y,w,h,r){
+  ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath();
+}
+
+/* ---------- player state ---------- */
+var state = { mode:'idle', idx:0, playing:false, timer:null, raf:null, t0:0, anim:null, done:0, failed:0, answers:[] };
+
+function buildList(){
+  var ul = $('lockList'); ul.innerHTML = '';
+  LOCKS.forEach(function(lk, i){
+    var li = document.createElement('li');
+    li.innerHTML = '<span class="dot"></span><span class="nm">'+(i+1)+'. '+lk.name+'</span><span class="st">locked</span>';
+    ul.appendChild(li);
+  });
+}
+function setListItem(i, cls, txt){
+  var li = $('lockList').children[i]; if(!li) return;
+  li.className = cls || '';
+  li.querySelector('.st').textContent = txt;
+}
+function refreshVault(){
+  $('vaultProgress').style.width = (state.done/8*100)+'%';
+  $('vaultMsg').innerHTML = state.done===8 ? 'The vault is <b>open</b>. The gold is yours.' :
+    (state.done===0 ? 'Sealed. <b>0 / 8</b> locks open.' : '<b>'+state.done+' / 8</b> locks open.');
+}
+function setStatus(html){ $('status').innerHTML = html; }
+function setCaption(html){ $('caption').innerHTML = html; }
+function setAnswer(text, show){
+  $('answerText').textContent = text;
+  $('answerBox').style.display = show ? '' : 'none';
+}
+function setMeter(frac){ var p = clamp(frac,0,1); $('meterFill').style.width = (p*100)+'%'; $('meterPct').textContent = Math.round(p*100)+'%'; }
+function setTag(txt, color){
+  var el = $('lockTag'); el.textContent = txt; el.style.color = color||'';
+}
+function stopRaf(){ if(state.raf){ cancelAnimationFrame(state.raf); state.raf=null; } }
+function stopTimer(){ if(state.timer){ clearTimeout(state.timer); state.timer=null; } }
+
+function runFrame(draw, durMs, onDone){
+  stopRaf();
+  var start = performance.now();
+  state.anim = { draw:draw, dur:durMs, onDone:onDone };
+  (function frame(now){
+    var p = clamp((now-start)/durMs, 0, 1);
+    state.anim.t = p; state.anim.now = now;
+    setMeter(p);
+    draw(easeInOut(p), p, now);
+    if (p < 1 && state.playing) state.raf = requestAnimationFrame(frame);
+    else { stopRaf(); if (onDone) onDone(); }
+  })(start);
+}
+
+/* ---------- per-lock animations ---------- */
+/* Each animation draws from t (eased 0..1) and p (raw 0..1).
+   Answers are shown only after crack() has actually returned. */
+function animKeypad(lock, answer, done){
+  var seen = lock.seen;
+  var cells = seen.concat(answer);
+  var bw = 76, bh = 62, gap = 10;
+  var x0 = (W - (bw*7 + gap*6))/2, y0 = 96;
+  var slot = 0;
+  function draw(e, p){
+    clearStage();
+    ctx.fillStyle = '#9aa6d8'; ctx.font = '700 15px ui-sans-system,system-ui,sans-serif'; ctx.textAlign='center';
+    ctx.fillText('SEEN  ·  the machine\'s last ten codes', W/2, 48);
+    ctx.fillStyle = '#f6c453'; ctx.fillText('→  PREDICTED  ·  the next three', W/2, 76);
+    for (var i=0;i<13;i++){
+      var cx = x0 + i*(bw+gap);
+      var appear = clamp((p*13 - i)/1.4, 0, 1);
+      var bounce = appear>0 ? Math.sin(appear*Math.PI)*10 : 0;
+      var isPred = i>=10;
+      roundRect(cx, y0 - bounce + (1-appear)*18, bw, bh, 10);
+      ctx.fillStyle = isPred ? 'rgba(246,196,83,0.16)' : 'rgba(87,217,255,0.10)';
+      ctx.fill();
+      ctx.strokeStyle = isPred ? '#f6c453' : '#57d9ff'; ctx.lineWidth = isPred?2:1.5; ctx.stroke();
+      ctx.fillStyle = isPred ? '#ffe9a8' : '#dfe9ff';
+      ctx.font = '700 22px ui-monospace,Menlo,Consolas,monospace';
+      ctx.globalAlpha = appear;
+      ctx.fillText(String(cells[i]), cx+bw/2, y0 - bounce + bh/2 + 8);
+      ctx.globalAlpha = 1;
+    }
+    // scanning laser between the groups
+    var sx = x0 + 10*(bw+gap) - gap/2;
+    ctx.strokeStyle = 'rgba(246,196,83,'+(0.35+0.35*Math.sin(p*10))+')'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(sx, y0-14); ctx.lineTo(sx, y0+bh+14); ctx.stroke();
+    if (p>0.5 && p<0.6) SFX.tick();
+    setCaption('<b>Keypad</b> — recovering <i>a</i>, <i>c</i> and the hidden modulus from the differences, then extrapolating.');
+  }
+  runFrame(draw, 5200, function(){ finishLock(true); });
+}
+
+function animCipher(lock, answer, done){
+  var ct = lock.text, pt = answer;
+  var lines = [];
+  function wrap(s, width){
+    var words = s.split(' '), out=[], cur='';
+    words.forEach(function(w){ if((cur+' '+w).trim().length>width){ out.push(cur.trim()); cur=w; } else cur += ' '+w; });
+    if(cur.trim()) out.push(cur.trim()); return out;
+  }
+  var ctLines = wrap(ct, 42), ptLines = wrap(pt, 42);
+  var n = Math.max(ctLines.length, ptLines.length);
+  function draw(e, p){
+    clearStage();
+    ctx.textAlign='left';
+    ctx.fillStyle = '#9aa6d8'; ctx.font = '700 14px ui-sans-system,system-ui,sans-serif';
+    ctx.fillText('CIPHER TEXT  (Vigenère)', 40, 52);
+    ctx.fillStyle = '#57d9ff'; ctx.font = '600 19px ui-monospace,Menlo,Consolas,monospace';
+    for (var i=0;i<ctLines.length;i++){
+      var yy = 92 + i*30;
+      var reveal = clamp((p*ctLines.length - i), 0, 1);
+      ctx.globalAlpha = 0.35 + 0.65*reveal;
+      ctx.fillText(ctLines[i], 40, yy);
+    }
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#f6c453'; ctx.font = '700 14px ui-sans-system,system-ui,sans-serif';
+    ctx.fillText('DECODED  —  English, rising letter by letter', 40, 92 + ctLines.length*30 + 26);
+    ctx.fillStyle = '#ffe9a8'; ctx.font = '600 19px ui-monospace,Menlo,Consolas,monospace';
+    for (var j=0;j<ptLines.length;j++){
+      var start = 0.45 + 0.55*(j/ptLines.length);
+      var reveal2 = clamp((p - start)/(1-start), 0, 1);
+      ctx.globalAlpha = reveal2;
+      var line = ptLines[j];
+      var shown = line.slice(0, Math.floor(line.length*reveal2));
+      ctx.fillText(shown, 40, 92 + ctLines.length*30 + 26 + 32 + j*30);
+    }
+    ctx.globalAlpha = 1;
+    if (Math.abs(p*20 - Math.round(p*20))<0.03 && p>0.4) SFX.tick();
+    setCaption('<b>Cipher</b> — trying key lengths 4–12, scoring with letter statistics and a quadgram model of English.');
+  }
+  runFrame(draw, 6500, function(){ finishLock(true); });
+}
+
+function animDials(lock, answer, done){
+  var n = lock.n, start = lock.grid;
+  var cells = [];
+  var size = Math.min(56, Math.floor(360/n)), gap = 6;
+  var x0 = (W - (size*n + gap*(n-1)))/2, y0 = 60;
+  function draw(e, p){
+    clearStage();
+    ctx.textAlign='center';
+    ctx.fillStyle = '#9aa6d8'; ctx.font = '700 15px ui-sans-system,system-ui,sans-serif';
+    ctx.fillText('Press each dial: it and its neighbours advance. Goal: every dial on 0.', W/2, 36);
+    var grid = start.map(function(r){ return r.slice(); });
+    // replay presses in row-major order, proportionally to p
+    var totalPresses = 0;
+    answer.forEach(function(r){ r.forEach(function(v){ totalPresses += v; }); });
+    var budget = Math.floor(p*totalPresses);
+    for (var r=0;r<n && budget>0;r++) for (var c=0;c<n && budget>0;c++){
+      var presses = Math.min(answer[r][c], budget); budget -= presses;
+      for (var k=0;k<presses;k++){
+        grid[r][c] = (grid[r][c]+1)%5;
+        if (r>0) grid[r-1][c]=(grid[r-1][c]+1)%5;
+        if (r+1<n) grid[r+1][c]=(grid[r+1][c]+1)%5;
+        if (c>0) grid[r][c-1]=(grid[r][c-1]+1)%5;
+        if (c+1<n) grid[r][c+1]=(grid[r][c+1]+1)%5;
+      }
+    }
+    for (var rr=0;rr<n;rr++) for (var cc=0;cc<n;cc++){
+      var x = x0 + cc*(size+gap), y = y0 + rr*(size+gap);
+      var doneCell = (rr*n+cc) < (p*n*n);
+      roundRect(x,y,size,size,10);
+      ctx.fillStyle = grid[rr][cc]===0 ? 'rgba(61,220,132,0.14)' : 'rgba(87,217,255,0.10)'; ctx.fill();
+      ctx.strokeStyle = grid[rr][cc]===0 ? '#3ddc84' : '#57d9ff'; ctx.lineWidth = 1.6; ctx.stroke();
+      ctx.fillStyle = grid[rr][cc]===0 ? '#3ddc84' : '#eef1ff';
+      ctx.font = '800 '+(size*0.48)+'px ui-monospace,Menlo,Consolas,monospace';
+      ctx.fillText(String(grid[rr][cc]), x+size/2, y+size/2+size*0.18);
+      ctx.fillStyle = '#9aa6d8'; ctx.font = '700 11px ui-sans-system,system-ui,sans-serif';
+      ctx.fillText('×'+answer[rr][cc], x+size/2, y+size+13);
+    }
+    setCaption('<b>Dials</b> — solving the linear system mod 5, then replaying the press counts: '+totalPresses+' presses in all.');
+  }
+  runFrame(draw, 4800, function(){ finishLock(true); });
+}
+
+function animPicture(lock, answer, done){
+  var rows = answer;
+  var R = rows.length, C = rows[0].length;
+  var size = Math.min(38, Math.floor(380/Math.max(R,C))), gap = 3;
+  var x0 = (W - (size*C + gap*(C-1)))/2, y0 = 70;
+  function draw(e, p){
+    clearStage();
+    ctx.textAlign='center';
+    ctx.fillStyle = '#9aa6d8'; ctx.font = '700 15px ui-sans-system,system-ui,sans-serif';
+    ctx.fillText('Row clues above · column clues left · the picture emerges', W/2, 36);
+    for (var r=0;r<R;r++){
+      ctx.fillStyle = '#57d9ff'; ctx.font = '700 12px ui-monospace,Menlo,Consolas,monospace'; ctx.textAlign='right';
+      ctx.fillText(lock.rows[r].length?lock.rows[r].join(' ') : '·', x0-12, y0 + r*(size+gap) + size*0.7);
+    }
+    for (var c=0;c<C;c++){
+      ctx.fillStyle = '#57d9ff'; ctx.font = '700 12px ui-monospace,Menlo,Consolas,monospace'; ctx.textAlign='center';
+      ctx.fillText(lock.cols[c].length?lock.cols[c].join(' ') : '·', x0 + c*(size+gap) + size/2, y0-10);
+    }
+    for (var rr=0;rr<R;rr++) for (var cc=0;cc<C;cc++){
+      var order = (rr*C+cc)/(R*C);
+      var reveal = clamp((p - order*0.85)/0.15, 0, 1);
+      var x = x0 + cc*(size+gap), y = y0 + rr*(size+gap);
+      var filled = rows[rr][cc]==='#';
+      roundRect(x,y,size,size,5);
+      ctx.fillStyle = filled ? 'rgba(246,196,83,'+(0.25+0.7*reveal)+')' : 'rgba(30,38,80,0.9)'; ctx.fill();
+      ctx.strokeStyle = filled ? '#f6c453' : '#2b3566'; ctx.lineWidth=1.2; ctx.stroke();
+      if (filled && reveal>0.5){
+        ctx.fillStyle = '#241600'; ctx.font='800 '+(size*0.55)+'px ui-sans-system,system-ui,sans-serif';
+        ctx.textAlign='center'; ctx.fillText('#', x+size/2, y+size*0.72);
+      }
+    }
+    ctx.textAlign='center';
+    ctx.fillStyle = '#9aa6d8'; ctx.font = '700 13px ui-sans-system,system-ui,sans-serif';
+    ctx.fillText('revealed: '+Math.round(p*R*C)+' / '+(R*C)+' squares', W/2, y0 + R*(size+gap) + 22);
+    setCaption('<b>Picture</b> — constraint propagation, then branching on the most-constrained line.');
+  }
+  runFrame(draw, 5200, function(){ finishLock(true); });
+}
+
+function animLasers(lock, answer, done){
+  var grid = lock.grid, R = grid.length, C = grid[0].length;
+  var size = Math.min(54, Math.floor(360/Math.max(R,C))), gap = 5;
+  var x0 = (W - (size*C + gap*(C-1)))/2, y0 = 58;
+  var mirrorAt = {}; answer.forEach(function(m){ mirrorAt[m[0]+','+m[1]] = m[2]; });
+  var DIRS = [[-1,0],[0,1],[1,0],[0,-1]];
+  function trace(){
+    var path = [[0,-1]], r=0, c=-1, d=1, seen={};
+    for (var s=0;s<400;s++){
+      var nr=r+DIRS[d][0], nc=c+DIRS[d][1];
+      if (nr<0||nr>=R||nc<0||nc>=C||grid[nr][nc]==='#') break;
+      var key=nr+','+nc+','+d; if (seen[key]) break; seen[key]=1;
+      path.push([nr,nc]); r=nr; c=nc;
+      var m = mirrorAt[r+','+c];
+      if (m==='/') d = d===0?1:d===1?0:d===2?3:2;
+      else if (m==='\\') d = d===0?3:d===3?0:d===1?2:2;
+    }
+    return path;
+  }
+  var path = trace();
+  function cellXY(r,c){ return [x0 + c*(size+gap) + size/2, y0 + r*(size+gap) + size/2]; }
+  function draw(e, p){
+    clearStage();
+    ctx.textAlign='center';
+    ctx.fillStyle = '#9aa6d8'; ctx.font = '700 15px ui-sans-system,system-ui,sans-serif';
+    ctx.fillText('Beam enters at the left of row 0 →', W/2, 36);
+    for (var r=0;r<R;r++) for (var c=0;c<C;c++){
+      var x = x0 + c*(size+gap), y = y0 + r*(size+gap);
+      var ch = grid[r][c];
+      roundRect(x,y,size,size,8);
+      if (ch==='#'){ ctx.fillStyle='#2b2f4a'; ctx.fill(); ctx.strokeStyle='#3a4470'; ctx.stroke();
+        ctx.strokeStyle='#4a5486'; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(x+6,y+6); ctx.lineTo(x+size-6,y+size-6); ctx.moveTo(x+size-6,y+6); ctx.lineTo(x+6,y+size-6); ctx.stroke(); }
+      else if (ch==='*'){ ctx.fillStyle='rgba(87,217,255,0.12)'; ctx.fill(); ctx.strokeStyle='#57d9ff'; ctx.stroke();
+        var pulse = 1+0.12*Math.sin(p*12 + r*2 + c);
+        ctx.beginPath(); ctx.arc(x+size/2, y+size/2, size*0.22*pulse, 0, Math.PI*2);
+        ctx.fillStyle='#57d9ff'; ctx.fill();
+        ctx.beginPath(); ctx.arc(x+size/2, y+size/2, size*0.1, 0, Math.PI*2); ctx.fillStyle='#fff'; ctx.fill(); }
+      else { ctx.fillStyle='rgba(20,26,58,0.85)'; ctx.fill(); ctx.strokeStyle='#2b3566'; ctx.stroke();
+        var key=r+','+c;
+        if (mirrorAt[key] && p>0.25){
+          ctx.strokeStyle='#f6c453'; ctx.lineWidth=4; ctx.lineCap='round';
+          ctx.beginPath();
+          if (mirrorAt[key]==='/'){ ctx.moveTo(x+size*0.2, y+size*0.8); ctx.lineTo(x+size*0.8, y+size*0.2); }
+          else { ctx.moveTo(x+size*0.2, y+size*0.2); ctx.lineTo(x+size*0.8, y+size*0.8); }
+          ctx.stroke(); ctx.lineWidth=1;
+        }
+      }
+    }
+    // beam polyline, clipped by progress
+    var upto = Math.floor(p*path.length);
+    ctx.strokeStyle = '#ffe9a8'; ctx.lineWidth = 3; ctx.lineCap='round'; ctx.lineJoin='round';
+    ctx.shadowColor = 'rgba(246,196,83,0.9)'; ctx.shadowBlur = 14;
+    ctx.beginPath();
+    for (var i=0;i<=upto;i++){
+      var xy = cellXY(path[i][0], path[i][1]);
+      if (i===0) ctx.moveTo(xy[0], xy[1]); else ctx.lineTo(xy[0], xy[1]);
+    }
+    ctx.stroke(); ctx.shadowBlur = 0;
+    if (upto>0){ var last = cellXY(path[upto][0], path[upto][1]);
+      ctx.beginPath(); ctx.arc(last[0], last[1], 7, 0, Math.PI*2); ctx.fillStyle='#ffe9a8'; ctx.fill(); }
+    if (p>0.2 && p<0.3) SFX.zap();
+    setCaption('<b>Lasers</b> — search over beam states (cell, direction, crystals hit); '+answer.length+' mirror(s) placed, '+path.length+' steps travelled.');
+  }
+  runFrame(draw, 6000, function(){ finishLock(true); });
+}
+
+function animGuards(lock, answer, done){
+  var grid = lock.grid, R = grid.length, C = grid[0].length;
+  var size = Math.min(36, Math.floor(360/Math.max(R,C))), gap = 3;
+  var x0 = (W - (size*C + gap*(C-1)))/2, y0 = 52;
+  var start=null, exit=null;
+  grid.forEach(function(row,r){ row.split('').forEach(function(ch,c){ if(ch==='S') start=[r,c]; if(ch==='E') exit=[r,c]; }); });
+  function guardPos(g, t){ return g.path[((t % g.path.length)+g.path.length)%g.path.length]; }
+  function playerPos(t){
+    var r=start[0], c=start[1];
+    var D={U:[-1,0],D:[1,0],L:[0,-1],R:[0,1],W:[0,0]};
+    for (var i=0;i<Math.min(t, answer.length);i++){ var d=D[answer[i]]; r+=d[0]; c+=d[1]; }
+    return [r,c];
+  }
+  function draw(e, p){
+    clearStage();
+    ctx.textAlign='center';
+    ctx.fillStyle = '#9aa6d8'; ctx.font = '700 15px ui-sans-system,system-ui,sans-serif';
+    ctx.fillText('You are the gold dot · guards patrol and watch 4 squares ahead', W/2, 34);
+    var tick = Math.floor(p * answer.length);
+    var pp = playerPos(tick);
+    for (var r=0;r<R;r++) for (var c=0;c<C;c++){
+      var x = x0 + c*(size+gap), y = y0 + r*(size+gap);
+      var ch = grid[r][c];
+      roundRect(x,y,size,size,6);
+      if (ch==='#'){ ctx.fillStyle='#232a4e'; ctx.fill(); ctx.strokeStyle='#333d6e'; ctx.stroke(); }
+      else { ctx.fillStyle='rgba(20,26,58,0.9)'; ctx.fill(); ctx.strokeStyle='#2b3566'; ctx.stroke();
+        if (ch==='E'){ ctx.fillStyle='#3ddc84'; ctx.font='800 '+(size*0.6)+'px ui-sans-system,system-ui,sans-serif'; ctx.fillText('E', x+size/2, y+size*0.72); }
+        if (ch==='S'){ ctx.fillStyle='#9aa6d8'; ctx.font='800 '+(size*0.55)+'px ui-sans-system,system-ui,sans-serif'; ctx.fillText('S', x+size/2, y+size*0.72); }
+      }
+    }
+    // vision cones
+    lock.guards.forEach(function(g, gi){
+      var gp = guardPos(g, tick);
+      var nx = guardPos(g, tick+1);
+      var dx = nx[0]-gp[0], dy = nx[1]-gp[1];
+      ctx.fillStyle = 'rgba(230,57,70,0.20)';
+      for (var s=1;s<=4;s++){
+        var vr=gp[0]+dx*s, vc=gp[1]+dy*s;
+        if (vr<0||vr>=R||vc<0||vc>=C||grid[vr][vc]==='#') break;
+        ctx.beginPath(); ctx.arc(x0+vc*(size+gap)+size/2, y0+vr*(size+gap)+size/2, size*0.36, 0, Math.PI*2); ctx.fill();
+      }
+      var gx=x0+gp[1]*(size+gap)+size/2, gy=y0+gp[0]*(size+gap)+size/2;
+      ctx.beginPath(); ctx.arc(gx,gy,size*0.36,0,Math.PI*2); ctx.fillStyle = gi===0?'#e63946':'#ff9f1c'; ctx.fill();
+      ctx.fillStyle='#fff'; ctx.font='800 '+(size*0.45)+'px ui-sans-system,system-ui,sans-serif';
+      ctx.fillText('G', gx, gy+size*0.16);
+    });
+    // player trail
+    ctx.strokeStyle='rgba(246,196,83,0.45)'; ctx.lineWidth=2; ctx.beginPath();
+    for (var t=0;t<=tick;t++){ var q=playerPos(t); var qx=x0+q[1]*(size+gap)+size/2, qy=y0+q[0]*(size+gap)+size/2; if(t===0) ctx.moveTo(qx,qy); else ctx.lineTo(qx,qy); }
+    ctx.stroke();
+    var px=x0+pp[1]*(size+gap)+size/2, py=y0+pp[0]*(size+gap)+size/2;
+    ctx.beginPath(); ctx.arc(px,py,size*0.34,0,Math.PI*2); ctx.fillStyle='#f6c453'; ctx.fill();
+    ctx.strokeStyle='#ffe9a8'; ctx.lineWidth=2; ctx.stroke();
+    ctx.fillStyle='#241600'; ctx.font='800 '+(size*0.42)+'px ui-sans-system,system-ui,sans-serif'; ctx.fillText('●', px, py+size*0.14);
+    ctx.fillStyle='#9aa6d8'; ctx.font='700 13px ui-sans-system,system-ui,sans-serif';
+    ctx.fillText('tick '+tick+' / '+answer.length+'  ·  route: '+answer, W/2, y0 + R*(size+gap) + 22);
+    setCaption('<b>Guards</b> — BFS over (row, column, patrol phase). Shortest safe route: '+answer.length+' ticks.');
+  }
+  runFrame(draw, 7000, function(){ finishLock(true); });
+}
+
+function animCrates(lock, answer, done){
+  var grid = lock.grid.map(function(r){ return r.split(''); });
+  var R = grid.length, C = grid[0].length;
+  var size = Math.min(46, Math.floor(360/Math.max(R,C))), gap = 5;
+  var x0 = (W - (size*C + gap*(C-1)))/2, y0 = 58;
+  function draw(e, p){
+    clearStage();
+    ctx.textAlign='center';
+    ctx.fillStyle = '#9aa6d8'; ctx.font = '700 15px ui-sans-system,system-ui,sans-serif';
+    ctx.fillText('Push the crates ($, *) onto the targets (., +) — '+answer.length+' moves', W/2, 36);
+    // simulate up to progress
+    var g = grid.map(function(r){ return r.slice(); });
+    var pr=-1, pc=-1;
+    g.forEach(function(row,r){ row.forEach(function(ch,c){ if(ch==='@'||ch==='+'){ pr=r; pc=c; } }); });
+    var D={U:[-1,0],D:[1,0],L:[0,-1],R:[0,1]};
+    var upto = Math.floor(p*answer.length);
+    for (var i=0;i<upto;i++){
+      var d=D[answer[i]]; var nr=pr+d[0], nc=pc+d[1];
+      if (nr<0||nr>=R||nc<0||nc>=C||g[nr][nc]==='#') continue;
+      if (g[nr][nc]==='$'||g[nr][nc]==='*'){
+        var fr=nr+d[0], fc=nc+d[1];
+        if (fr<0||fr>=R||fc<0||fc>=C||g[fr][fc]==='#'||g[fr][fc]==='$'||g[fr][fc]==='*') continue;
+        var destTarget = (g[fr][fc]==='.'||g[fr][fc]==='*');
+        g[fr][fc] = destTarget ? '*' : '$';
+        g[nr][nc] = g[nr][nc]==='*' ? '.' : ' ';
+      }
+      g[pr][pc] = (g[pr][pc]==='+'||g[pr][pc]==='@') ? ((grid[pr][pc]==='.'||grid[pr][pc]==='+'||grid[pr][pc]==='*') ? '.' : ' ') : g[pr][pc];
+      g[nr][nc] = (g[nr][nc]==='.'||g[nr][nc]==='*') ? '+' : '@';
+      pr=nr; pc=nc;
+    }
+    for (var r=0;r<R;r++) for (var c=0;c<C;c++){
+      var x=x0+c*(size+gap), y=y0+r*(size+gap);
+      var ch=g[r][c];
+      roundRect(x,y,size,size,8);
+      if (ch==='#'){ ctx.fillStyle='#232a4e'; ctx.fill(); ctx.strokeStyle='#333d6e'; ctx.stroke(); }
+      else {
+        var isTarget = ch==='.'||ch==='*'||ch==='+';
+        ctx.fillStyle = isTarget ? 'rgba(61,220,132,0.12)' : 'rgba(20,26,58,0.9)'; ctx.fill();
+        ctx.strokeStyle = isTarget ? '#3ddc84' : '#2b3566'; ctx.stroke();
+        if (isTarget && ch==='.'){ ctx.beginPath(); ctx.arc(x+size/2,y+size/2,size*0.18,0,Math.PI*2); ctx.strokeStyle='#3ddc84'; ctx.stroke(); }
+        if (ch==='$'||ch==='*'){
+          ctx.fillStyle = ch==='*' ? '#3ddc84' : '#f6c453';
+          roundRect(x+size*0.12, y+size*0.12, size*0.76, size*0.76, 6); ctx.fill();
+          ctx.strokeStyle='rgba(0,0,0,0.35)'; ctx.stroke();
+          ctx.fillStyle='rgba(0,0,0,0.35)'; ctx.font='800 '+(size*0.4)+'px ui-sans-system,system-ui,sans-serif';
+          ctx.fillText('▦', x+size/2, y+size*0.68);
+        }
+        if (ch==='@'||ch==='+'){
+          ctx.beginPath(); ctx.arc(x+size/2, y+size/2, size*0.32, 0, Math.PI*2);
+          ctx.fillStyle = ch==='+' ? '#3ddc84' : '#57d9ff'; ctx.fill();
+          ctx.fillStyle='#fff'; ctx.font='800 '+(size*0.36)+'px ui-sans-system,system-ui,sans-serif'; ctx.fillText('●', x+size/2, y+size*0.64);
+        }
+      }
+    }
+    setCaption('<b>Crates</b> — A* over crate sets with push moves; the player walks between pushes.');
+  }
+  runFrame(draw, 7000, function(){ finishLock(true); });
+}
+
+function animLoot(lock, answer, done){
+  var items = lock.items;
+  var chosen = {}; answer.forEach(function(i){ chosen[i]=true; });
+  var bw = 104, bh = 92, gap = 14;
+  var perRow = 4;
+  var x0 = (W - (bw*perRow + gap*(perRow-1)))/2, y0 = 78;
+  function draw(e, p){
+    clearStage();
+    ctx.textAlign='center';
+    ctx.fillStyle = '#9aa6d8'; ctx.font = '700 15px ui-sans-system,system-ui,sans-serif';
+    ctx.fillText('Weight limit '+lock.weight+' · Volume limit '+lock.volume+' · take the richest haul', W/2, 40);
+    var wSum=0, vSum=0, gSum=0;
+    items.forEach(function(it,i){
+      var row=Math.floor(i/perRow), col=i%perRow;
+      var x=x0+col*(bw+gap), y=y0+row*(bh+8);
+      var take = !!chosen[i];
+      var reveal = clamp((p*items.length - i), 0, 1);
+      roundRect(x,y,bw,bh,12);
+      ctx.fillStyle = take ? 'rgba(246,196,83,'+(0.16+0.10*reveal)+')' : 'rgba(20,26,58,0.9)'; ctx.fill();
+      ctx.strokeStyle = take ? '#f6c453' : '#2b3566'; ctx.lineWidth = take?2.2:1.4; ctx.stroke();
+      ctx.fillStyle = take ? '#ffe9a8' : '#9aa6d8';
+      ctx.font='800 17px ui-sans-system,system-ui,sans-serif';
+      ctx.fillText('Item '+i, x+bw/2, y+26);
+      ctx.font='600 13px ui-monospace,Menlo,Consolas,monospace';
+      ctx.fillText('w '+it.w+' · v '+it.v, x+bw/2, y+50);
+      ctx.fillStyle = take ? '#f6c453' : '#9aa6d8';
+      ctx.font='800 16px ui-monospace,Menlo,Consolas,monospace';
+      ctx.fillText('★ '+it.gold, x+bw/2, y+74);
+      if (reveal>0.5 && take){ wSum+=it.w; vSum+=it.v; gSum+=it.gold; }
+    });
+    ctx.fillStyle = '#eef1ff'; ctx.font = '800 16px ui-monospace,Menlo,Consolas,monospace';
+    ctx.fillText('Haul so far — weight '+wSum+' / '+lock.weight+' · volume '+vSum+' / '+lock.volume+' · gold '+gSum, W/2, y0 + 2*(bh+8) + 18);
+    setCaption('<b>Loot</b> — two-dimensional knapsack: a Pareto frontier over weight and volume keeps only undominated hauls.');
+  }
+  runFrame(draw, 5200, function(){ finishLock(true); });
+}
+
+var ANIMATORS = {
+  keypad: animKeypad, cipher: animCipher, dials: animDials, picture: animPicture,
+  lasers: animLasers, guards: animGuards, crates: animCrates, loot: animLoot
+};
+
+/* ---------- flow ---------- */
+function showLock(i){
+  if (state.finished) state.finished[i] = false;
+  state.idx = i;
+  var lk = LOCKS[i];
+  $('lockTitle').innerHTML = 'Lock '+(i+1)+' &mdash; <span id="lockName">'+lk.name+'</span>';
+  $('lockDesc').innerHTML = lk.desc;
+  setTag(lk.tag, '');
+  $('answerBox').style.display = 'none';
+  setAnswer('—', false);
+  setMeter(0);
+  setListItem(i, 'active', 'working…');
+  setStatus('Cracking <b>'+lk.name+'</b> with <span class="kbd">crack()</span>…');
+  setCaption('Cracking…');
+  clearStage();
+  ctx.fillStyle='#9aa6d8'; ctx.font='700 20px ui-sans-system,system-ui,sans-serif'; ctx.textAlign='center';
+  ctx.fillText('🔓  Cracking '+lk.name+'…', W/2, H/2);
+  // run crack() — synchronously, so the film is honest about timing
+  var t0 = performance.now();
+  var answer, err = null;
+  try { answer = crack(lk.lock); } catch(e){ err = e; }
+  var ms = Math.round(performance.now()-t0);
+  state.answers[i] = answer;
+  if (err || answer==null){
+    setTag('failed', '#e63946');
+    setListItem(i, 'failed', 'failed');
+    setStatus('<b>'+lk.name+'</b> resisted ('+(err?err.message:'no answer')+'). Moving on…');
+    setAnswer('No answer returned.', true);
+    setCaption('<b>Failed</b> — crack() returned nothing usable for this lock.');
+    SFX.fail();
+    state.timer = setTimeout(nextLock, 2600);
+    return;
+  }
+  setTag('cracked in '+ms+' ms', '#3ddc84');
+  setStatus('<b>'+lk.name+'</b> cracked in '+ms+' ms. Watch the answer at work.');
+  setAnswer(formatAnswer(answer), true);
+  SFX.reveal();
+  // small beat, then animate the answer
+  state.timer = setTimeout(function(){
+    if (!state.playing) return;
+    ANIMATORS[lk.tag](lk.lock, answer, function(){});
+  }, 450);
+}
+function finishLock(ok){
+  var i = state.idx;
+  if (state.finished && state.finished[i]) return;
+  if (!state.finished) state.finished = {};
+  state.finished[i] = true;
+  setListItem(i, ok?'done':'failed', ok?'open':'failed');
+  if (ok){ state.done++; SFX.success(); }
+  refreshVault();
+  if (ok && state.done===8){
+    $('vault').classList.add('open');
+    setStatus('All eight locks are open. The vault door swings wide — <b>the gold is yours!</b>');
+    SFX.vault();
+    state.playing = false;
+    $('btnPlay').disabled = true; $('btnPause').disabled = true; $('btnNext').disabled = true;
+    $('btnRestart').disabled = false;
+    return;
+  }
+  state.timer = setTimeout(nextLock, 700);
+}
+function nextLock(){
+  stopTimer(); stopRaf();
+  if (state.idx >= LOCKS.length-1){
+    if (state.done < 8 && state.playing){ // something failed along the way; end gracefully
+      state.playing=false; $('btnPlay').disabled=true; $('btnPause').disabled=true; $('btnNext').disabled=true; $('btnRestart').disabled=false;
+      setStatus('The crew made it through all eight locks — <b>'+state.done+' opened</b>. Restart to try again.');
+      return;
+    }
+    return;
+  }
+  showLock(state.idx+1);
+}
+function startFilm(){
+  ensureAudio();
+  if (audio.ctx && audio.ctx.state==='suspended') audio.ctx.resume();
+  state.done=0; state.failed=0; state.answers=[]; state.finished={};
+  $('vault').classList.remove('open');
+  buildList(); refreshVault();
+  state.playing = true;
+  $('btnPlay').disabled = true; $('btnPause').disabled = false; $('btnNext').disabled = false; $('btnRestart').disabled = false;
+  setStatus('The crew is moving. <b>Lock 1 of 8</b> — The Keypad.');
+  SFX.click();
+  showLock(0);
+}
+function pauseFilm(){
+  if (!state.playing) return;
+  state.playing = false;
+  stopTimer(); stopRaf();
+  $('btnPlay').disabled = false; $('btnPause').disabled = true;
+  setStatus('<b>Paused.</b> Press Play to resume the heist.');
+}
+function resumeFilm(){
+  if (state.playing) return;
+  ensureAudio();
+  if (audio.ctx && audio.ctx.state==='suspended') audio.ctx.resume();
+  state.playing = true;
+  $('btnPlay').disabled = true; $('btnPause').disabled = false;
+  // restart the current lock's animation from the beginning
+  var lk = LOCKS[state.idx];
+  if (state.answers[state.idx] != null){
+    setAnswer(formatAnswer(state.answers[state.idx]), true);
+    ANIMATORS[lk.tag](lk.lock, state.answers[state.idx], function(){});
+  } else {
+    showLock(state.idx);
+  }
+  setStatus('Resuming <b>'+lk.name+'</b>…');
+}
+function skipLock(){
+  if (!state.playing) return;
+  stopTimer(); stopRaf();
+  var i = state.idx;
+  if (state.answers[i] != null){ setListItem(i,'done','open'); state.done++; refreshVault(); }
+  else setListItem(i,'failed','skipped');
+  SFX.click();
+  if (i >= LOCKS.length-1){ nextLock(); return; }
+  showLock(i+1);
+}
+
+$('btnPlay').addEventListener('click', function(){ if(state.done===8 || state.idx>=LOCKS.length-1 && !state.playing){ startFilm(); } else if(!state.playing){ resumeFilm(); } });
+$('btnPause').addEventListener('click', pauseFilm);
+$('btnNext').addEventListener('click', skipLock);
+$('btnRestart').addEventListener('click', function(){ stopTimer(); stopRaf(); state.playing=false; startFilm(); });
+$('btnSound').addEventListener('click', function(){
+  audio.muted = !audio.muted;
+  if (audio.master) audio.master.gain.value = audio.muted ? 0 : 0.35;
+  this.textContent = audio.muted ? '🔇 Muted' : '♪ Sound on';
+  this.setAttribute('aria-pressed', String(!audio.muted));
+  if (!audio.muted){ ensureAudio(); SFX.click(); }
+});
+document.addEventListener('keydown', function(e){
+  if (e.code==='Space'){ e.preventDefault(); state.playing ? pauseFilm() : ($('btnPlay').disabled ? null : $('btnPlay').click()); }
+  else if (e.key==='n' || e.key==='N') skipLock();
+  else if (e.key==='r' || e.key==='R'){ stopTimer(); stopRaf(); startFilm(); }
+  else if (e.key==='m' || e.key==='M') $('btnSound').click();
+});
+// intro scene before Play
+buildList(); refreshVault();
+clearStage();
+ctx.textAlign='center';
+ctx.fillStyle='#f6c453'; ctx.font='900 34px ui-sans-system,system-ui,sans-serif';
+ctx.fillText('THE VAULT AWAITS', W/2, H/2-14);
+ctx.fillStyle='#9aa6d8'; ctx.font='600 16px ui-sans-system,system-ui,sans-serif';
+ctx.fillText('Eight locks. One crew. Press Play.', W/2, H/2+22);
+setCaption('Awaiting orders — press <b>Play</b>.');
+})();
+</script>
+</body>
+</html>

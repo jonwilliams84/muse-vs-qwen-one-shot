@@ -1,0 +1,40 @@
+Make a 3D platform game that feels like a lost classic: a small hero, floating islands, coins, springs, moving platforms, a cheerful tune, and two levels. This is the showstopper. Plain JavaScript and WebGL2 in one file, index.html, no libraries, no external files, no network. It must work when opened straight from disk, so copy level1.json into the page.
+
+level1.json in this folder is level 1. Do not change its numbers. Level 2 is yours to design.
+
+THE WORLD
+1. Lengths are in units, y is up. A position [x, y, z] of a character is the middle of its feet. The game runs in ticks, 60 a second, with the same result every time.
+2. In a level: blocks have min and max corners and a kind (ground, spring, crumble or spikes). movers are solid blocks of a given size whose centre goes from one point to another and back: centre = from + (to - from) * (0.5 - 0.5 * cos(2 * PI * tick / period)). enemies walk the same way, and their from and to are the middle of their feet. coins, checkpoints and goal are points.
+3. The hero is a box 0.8 wide, 0.8 deep and 1.2 tall. An enemy is a box 1 by 1 by 1.
+
+EACH TICK, in this order
+4. The tick count goes up by 1. Movers and enemies take their new places. A hero standing on a mover is carried by the same amount.
+5. Running: the input gives a direction x and z from -1 to 1, cut to length 1 if longer. The speed wanted is that direction times 7 units a second. The hero's x and z speed moves in a straight line towards it, by at most 1 unit a second per tick on the ground and 0.5 in the air.
+6. Jumping: a jump press counts on the tick it goes down, and is remembered for 6 ticks if it can't be used at once. On the ground, or up to 6 ticks after walking off an edge, it sets the upward speed to 12. Otherwise, once per flight, it is a second jump that sets it to 10. If jump is not held and the upward speed is above 5 and it came from a jump, not a spring or an enemy, it is cut to 5.
+7. Gravity takes 0.5 from the upward speed each tick. It never falls faster than 25.
+8. The hero moves by speed / 60 along x, then z, then y. After each of the three, a hero inside a solid block is pushed back to its surface along that direction and that speed becomes 0. Coming down on a surface is landing: on the ground, second jump ready again. Ground, spring, crumble and movers are solid.
+9. Landing on a spring sets the upward speed to 20. A crumble block vanishes 30 ticks after the first landing on it and comes back 180 ticks later.
+10. Then: a coin whose point is within 1 unit of the middle of the hero's box is taken. A checkpoint within 1.5 units of it becomes the place to restart from. Touching an enemy while falling, with feet above its middle, squashes it and sets the upward speed to 12. Any other touch, touching spikes, or falling below y = -20 costs a life, and the hero is put back at the last checkpoint, or the start, standing still. Coins stay taken. The goal within 1.5 units ends the level.
+11. Start with 3 lives. At 0 the level begins again from nothing.
+
+THE GAME
+12. Keys: arrows or WASD to run, relative to the camera, Space to jump, mouse drag to turn the camera, R to restart, M to mute. The camera follows smoothly and never goes inside a block.
+13. A hero with character: running, jumping, landing and falling animations, all in code. Blinking eyes at least.
+14. Real beauty: shadows, sky, water or clouds far below, grass, trees, particles for landing, coins and squashing, and a round shadow under the hero so jumps can be judged.
+15. Music and sound effects made with Web Audio, starting on the first key or click. A title screen, coin, life and time counters, a level-complete screen, then level 2. Level 2 has its own look and at least one new idea made from the same parts.
+
+TEST HOOK
+16. Expose window.game with:
+    - load(n): starts level 1 or 2 at once, with the clock stopped until resume() is called.
+    - step(ticks, input): runs that many ticks with input {x, z, jump}, where x and z are world directions, whatever the camera does.
+    - state(): {tick, x, y, z, vx, vy, vz, onGround, coins, lives, status, movers}. coins is the number taken, status is "playing" or "won", movers is a list of the centres as [x, y, z].
+    - resume(): goes back to normal play.
+    - solution: a list of [ticks, input] that, stepped from load(2), wins your level 2 with no life lost.
+
+HOW IT IS MARKED
+17. Each rule from 4 to 11 is tested through the hook against an exact copy of these physics. Then a robot plays level 1 from start to goal through state() and step().
+18. Your solution is run on level 2.
+19. The real keys are pressed, and the frame rate at 1280 by 720 must be at least 50.
+20. A person plays it and judges rules 12 to 15.
+
+When everything above is true, stop.

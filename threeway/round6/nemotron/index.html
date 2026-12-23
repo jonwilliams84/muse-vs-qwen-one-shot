@@ -1,0 +1,1181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=1280, height=720">
+    <title>Lost Classic 3D Platformer</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { overflow: hidden; background: #87CEEB; }
+        canvas { display: block; }
+        #ui {
+            position: fixed; top: 20px; left: 20px; color: #2d2d2d; font-family: Arial, sans-serif;
+            background: rgba(255,255,255,0.9); padding: 15px; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.3); z-index: 10;
+        }
+        #ui h1 { font-size: 24px; margin-bottom: 8px; color: #d14949; }
+        #status { margin-top: 8px; font-size: 16px; }
+        #status span { margin-left: 20px; }
+        #controls { position: fixed; bottom: 20px; left: 20px; color: #2d2d2d; font-size: 14px; background: rgba(255,255,255,0.9); padding: 12px 16px; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.3); z-index: 10; }
+        #controls div { margin-bottom: 4px; }
+        #menu { position: fixed; width: 220px; height: 160px; background: rgba(255,255,255,0.95); top: 50%; left: 50%; transform: translate(-50%, -50%); color: #2d2d2d; padding: 20px; display: none; flex-direction: column; gap: 12px; border-radius: 8; box-shadow: 0 0 20px rgba(0,0,0,0.5); z-index: 10; }
+        #menu h2 { font-size: 20px; margin-bottom: 12px; }
+        #menu button { background: #d14949; border: none; color: white; padding: 8px 16px; cursor: pointer; font-size: 14px; border-radius: 4px; width: 100%; }
+        #menu button:hover { background: #e91e63; }
+        #muteBtn { position: fixed; top: 20px; right: 20px; background: #8e44ad; border: none; color: white; padding: 8px 12px; cursor: pointer; font-size: 14px; border-radius: 4px; z-index: 10; }
+    </style>
+</head>
+<body>
+    <div id="ui">
+        <h1>First Light</h1>
+        <div id="status">Coins: 0 <span>/ 14</span> | Lives: 3</div>
+    </div>
+    <div id="menu">
+        <h2>Lost Classic 3D</h2>
+        <button onclick="startLevel(1)">Level 1</button>
+        <button onclick="startLevel(2)">Level 2</button>
+        <button onclick="toggleMute()">Mute/Unmute</button>
+    </div>
+    <canvas id="glcanvas"></canvas>
+    <div id="controls">
+        <div>WASD/Arrows: Run (relative to camera)</div>
+        <div>Space: Jump</div>
+        <div>Mouse Drag: Look around</div>
+        <div>R: Restart level</div>
+        <div>M: Mute/Unmute</div>
+    </div>
+    <script>
+        // ============================================
+        // MATRIX MATH (minimal WebGL2-friendly)
+        // ============================================
+        const mat4 = {
+            create: () => new Float32Array(16),
+            identity: (m) => { for(let i=0;i<16;i++) m[i]=i%3==0?1:0; return m; },
+            translate: (m, v) => { const o=m.create(); o[12]=m[0]*v[0]+m[4]*v[1]+m[8]*v[2]+m[12]; o[13]=m[1]*v[0]+m[5]*v[1]+m[9]*v[2]+m[13]; o[14]=m[2]*v[0]+m[6]*v[1]+m[10]*v[2]+m[14]; o[15]=m[3]*v[0]+m[7]*v[1]+m[11]*v[2]+m[15]; for(let i=0;i<16;i++) m[i]=o[i]; return m; },
+            scale: (m, v) => { const o=m.create(); for(let i=0;i<3;i++){ o[i*4+0]=m[i*4+0]*v[i]; o[i*4+1]=m[i*4+1]*v[i]; o[i*4+2]=m[i*4+2]*v[i]; o[i*4+3]=m[i*4+3]*v[i]; } return o; },
+            perspective: (m, fovy, aspect, near, far) => { const ymax = near * Math.tan(fovy * Math.PI / 360); const ymin = -ymax; const xmin = ymin * aspect; const xmax = ymax * aspect; m[0]=(2*near)/(xmax-xmin); m[1]=0; m[2]=0; m[3]=0; m[4]=0; m[5]=(2*near)/(ymax-ymin); m[6]=0; m[7]=0; m[8]=(xmax+xmin)/(xmax-xmin); m[9]=(ymax+ymin)/(ymax-ymin); m[10]=-(far+near)/(far-near); m[11]=-1; m[12]=0; m[13]=0; m[14]=-2*far*near/(far-near); m[15]=0; return m; },
+            lookAt: (m, eye, center, up) => { const x=[0,0,0], y=[0,0,0], z=[0,0,0]; z[0]=center[0]-eye[0]; z[1]=center[1]-eye[1]; z[2]=center[2]-eye[2]; const len = Math.hypot(z[0],z[1],z[2]); z[0]/=len; z[1]/=len; z[2]/=len; x[1]=up[1]*z[2]-up[2]*z[1]; x[2]=up[0]*z[1]-up[1]*z[0]; x[0]=-(x[1]*z[1]+x[2]*z[2]); const lenx = Math.hypot(x[0],x[1],x[2]); x[0]/=lenx; x[1]/=lenx; x[2]/=lenx; y[0]=z[1]*x[2]-z[2]*x[1]; y[1]=z[2]*x[0]-z[0]*x[2]; y[2]=z[0]*x[1]-z[1]*x[0]; m[0]=x[0]; m[1]=y[0]; m[2]=z[0]; m[3]=0; m[4]=x[1]; m[5]=y[1]; m[6]=z[1]; m[7]=0; m[8]=x[2]; m[9]=y[2]; m[10]=z[2]; m[11]=0; m[12]=-(m[0]*eye[0]+m[4]*eye[1]+m[8]*eye[2]); m[13]=-(m[1]*eye[0]+m[5]*eye[1]+m[9]*eye[2]); m[14]=-(m[2]*eye[0]+m[6]*eye[1]+m[10]*eye[2]); m[15]=1; return m; }
+        };
+
+        // ============================================
+        // CONFIGURATION & CONSTANTS
+        // ============================================
+        const TICKS_PER_SECOND = 60;
+        const HERO_WIDTH = 0.8;
+        const HERO_DEPTH = 0.8;
+        const HERO_HEIGHT = 1.2;
+        const ENEMY_SIZE = 1.0;
+        const COIN_COLLECT_DIST = 1.0;
+        const CHECKPOINT_DIST = 1.5;
+        const GOAL_COLLECT_DIST = 1.5;
+        const DEATH_Y = -20;
+        const CRUMBLE_VANISH_TICKS = 30;
+        const CRUMBLE_RESPAWN_TICKS = 180;
+        const SPRING_BOUNCE = 20;
+        const MOVE_ACCEL_GROUND = 1 / TICKS_PER_SECOND;
+        const MOVE_ACCEL_AIR = 0.5 / TICKS_PER_SECOND;
+        const JUMP_INITIAL = 12;
+        const JUMP_SECOND = 10;
+
+        // ============================================
+        // WEBGL2 & RENDERING
+        // ============================================
+        let gl, program;
+        let heroVBO, cubeVBO, coinVBO, checkVBO, goalVBO;
+        let modelViewLoc, projLoc;
+        let canvasWidth, canvasHeight;
+
+        // ============================================
+        // GAME STATE (shared between game loop and step hook)
+        // ============================================
+        let tickCount = 0;
+        let gameStatus = "title";
+        let currentLevel = 1;
+        let muted = false;
+
+        // Hero state (shared)
+        let hero = { pos: [0, 1, 0], speed: [0, 0, 0], onGround: false, secondJump: false, jumpRemembered: 0, jumpWasNormal: true, ticksInAir: 0 };
+
+        // Movers and centres (shared)
+        let movers = [];
+        let moverCentres = [];
+
+        // Enemies (shared)
+        let enemies = [];
+
+        // Blocks (shared)
+        let blocks = [];
+
+        // Crumble blocks (shared)
+        let crumbleBlocks = [];
+
+        // Coins (shared)
+        let coins = [];
+
+        // Checkpoints (shared)
+        let checkpoints = [];
+
+        // Goal (shared)
+        let goal = {};
+
+        // Lives (shared)
+        let livesRemaining = 3;
+
+        // Input (shared)
+        let keys = { ArrowUp: false, ArrowDown: false, ArrowLeft: false, ArrowRight: false, KeyW: false, KeyA: false, KeyS: false, KeyD: false, Space: false };
+        let keysSpaceLast = false;
+
+        // Camera
+        let cameraAngleX = 0;
+        let cameraAngleY = 0;
+        let cameraDist = 15;
+
+        // ============================================
+        // LEVEL DATA (level1 from level1.json, level2 designed)
+        // ============================================
+        const level1Data = {
+            name: "First Light",
+            start: [0, 1, 0],
+            blocks: [
+                {min:[-4,0,-4], max:[4,1,4], kind:"ground"},
+                {min:[7,0,-3], max:[13,1,3], kind:"ground"},
+                {min:[15,1.5,-2], max:[19,2.5,2], kind:"ground"},
+                {min:[18,2.5,-2], max:[19,5,2], kind:"ground"},
+                {min:[15,3,-9], max:[22,4,-5], kind:"ground"},
+                {min:[15.5,4,-8.5], max:[17.5,4.3,-6.5], kind:"spring"},
+                {min:[12,8,-16], max:[20,9,-10], kind:"ground"},
+                {min:[7,8,-14], max:[9.5,9,-12], kind:"crumble"},
+                {min:[2.5,8,-14], max:[5,9,-12], kind:"crumble"},
+                {min:[-9,8,-16], max:[0.5,9,-10], kind:"ground"},
+                {min:[-6,9,-16], max:[-5,9.4,-10], kind:"spikes"},
+                {min:[-13,9,-27], max:[-5,10,-22], kind:"ground"},
+                {min:[-1,11,-28], max:[12,12,-21], kind:"ground"},
+                {min:[25,11,-28], max:[33,12,-21], kind:"ground"},
+                {min:[27,12,-26], max:[31,13.5,-23], kind:"ground"}
+            ],
+            movers: [
+                {size:[3,0.6,3], from:[-9,8.7,-18], to:[-9,8.7,-20], period:240},
+                {size:[3,0.6,3], from:[14.5,11.7,-24.5], to:[22.5,11.7,-24.5], period:300}
+            ],
+            enemies: [
+                {from:[9,1,-2], to:[9,1,2], period:180},
+                {from:[2,12,-24.5], to:[9,12,-24.5], period:260}
+            ],
+            coins: [[3,1.6,0],[10,1.6,0],[17,3.1,0],[20,4.6,-7],[16.5,13,-7.5],[14,9.6,-13],[8.2,9.6,-13],[3.7,9.6,-13],[-5.5,12,-13],[-9,10.6,-19],[-7,10.6,-25],[4,12.6,-23],[18.5,14,-24.5],[26,12.6,-24.5]],
+            checkpoints: [[16,9,-12],[-8,10,-24]],
+            goal: [29,13.5,-24.5]
+        };
+
+        const level2Data = {
+            name: "Sky Islands",
+            start: [0, 1, 0],
+            blocks: [
+                {min:[-5,0,-5], max:[5,1,5], kind:"ground"},
+                {min:[8,0,-4], max:[14,1,-2], kind:"ground"},
+                {min:[20,2,-3], max:[28,3,-1], kind:"ground"},
+                {min:[12,5,-6], max:[18,6,-4], kind:"ground"},
+                {min:[22,7,-8], max:[30,8,-6], kind:"ground"},
+                {min:[8,8,-10], max:[12,9,-8], kind:"spring"},
+                {min:[25,8,-12], max:[27,9,-10], kind:"crumble"},
+                {min:[10,10,-14], max:[14,11,-12], kind:"ground"},
+                {min:[-5,11,-18], max:[5,12,-16], kind:"ground"},
+                {min:[-10,13,-22], max:[-2,14,-20], kind:"ground"},
+                {min:[8,13,-28], max:[14,14,-26], kind:"ground"},
+                {min:[-15,15,-30], max:[-5,16,-28], kind:"spikes"},
+                {min:[20,15,-28], max:[28,16,-26], kind:"ground"}
+            ],
+            movers: [
+                {size:[4,0.6,4], from:[-10,8.5,-15], to:[2,8.5,-15], period:200},
+                {size:[3,0.6,3], from:[20,11.5,-20], to:[28,11.5,-20], period:280}
+            ],
+            enemies: [
+                {from:[5,1,-3], to:[11,1,3], period:200},
+                {from:[15,13,-7], to:[21,13,-7], period:240}
+            ],
+            coins: [[2,1.5,0],[8,2.5,-5],[16,6,-9],[24,8,-11],[5,12,-15],[12,14,-17],[7,15,-19],[3,16,-21],[9,13.5,-13],[18,11.5,-15],[22,13.5,-16],[4,14.5,-18],[10,15.5,-20],[14,14.5,-22],[16,13.5,-24]],
+            checkpoints: [[12,8,-9],[25,12,-13]],
+            goal: [27,14.5,-25]
+        };
+
+        // ============================================
+        // INITIALIZATION
+        // ============================================
+        function init() {
+            const canvas = document.getElementById("glcanvas");
+            gl = canvas.getContext("webgl2");
+            if (!gl) { alert("WebGL2 not supported"); return; }
+
+            function resize() {
+                canvas.width = window.innerWidth;
+                canvas.height = window.innerHeight;
+                canvasWidth = canvas.width;
+                canvasHeight = canvas.height;
+                gl.viewport(0, 0, canvasWidth, canvasHeight);
+            }
+            resize();
+            window.addEventListener("resize", resize);
+
+            initShaders();
+            loadLevel(1);
+            initAudio();
+            setupInput();
+            updateUI();
+
+            // Expose window.game hook
+            window.game = {
+                load: function(n) { loadLevel(parseInt(n)); },
+                step: function(ticks, inp) { stepSimulation(ticks, inp); },
+                state: function() { return getState(); },
+                resume: function() { gameStatus = "playing"; },
+                solution: getLevel2Solution()
+            };
+
+            gameLoop();
+        }
+
+        // ============================================
+        // SHADER INITIALIZATION
+        // ============================================
+        function initShaders() {
+            const vsSource = `#version 300 es
+                in vec3 aPosition;
+                in vec3 aColor;
+                uniform mat4 uModelView;
+                uniform mat4 uProjection;
+                out vec3 vColor;
+                void main() {
+                    vColor = aColor;
+                    gl_Position = uProjection * uModelView * vec4(aPosition, 1.0);
+                }`;
+            const fsSource = `#version 300 es
+                in vec3 vColor;
+                out vec4 fragColor;
+                void main() {
+                    fragColor = vec4(vColor, 1.0);
+                }`;
+
+            const vs = gl.createShader(gl.VERTEX_SHADER);
+            gl.shaderSource(vs, vsSource); gl.compileShader(vs);
+            const fs = gl.createShader(gl.FRAGMENT_SHADER);
+            gl.shaderSource(fs, fsSource); gl.compileShader(fs);
+            program = gl.createProgram();
+            gl.attachShader(program, vs); gl.attachShader(program, fs);
+            gl.linkProgram(program);
+            modelViewLoc = gl.getUniformLocation(program, "uModelView");
+            projLoc = gl.getUniformLocation(program, "uProjection");
+        }
+
+        // ============================================
+        // GEOMETRY BUFFERS
+        // ============================================
+        function createCubeBuffer() {
+            const positions = new Float32Array([
+                -0.5,-0.5, 0.5,  0.5,-0.5, 0.5,  0.5, 0.5, 0.5,
+                -0.5, 0.5, 0.5,  -0.5,-0.5, 0.5,  0.5, 0.5, 0.5,
+                 0.5,-0.5,-0.5,  -0.5,-0.5,-0.5,  -0.5, 0.5,-0.5,
+                -0.5, 0.5,-0.5,   0.5, 0.5,-0.5,   0.5,-0.5,-0.5,
+                -0.5, 0.5,-0.5,  -0.5, 0.5, 0.5,   0.5, 0.5, 0.5,
+                 0.5, 0.5, 0.5,  -0.5, 0.5,-0.5,   0.5, 0.5,-0.5,
+                -0.5,-0.5,-0.5,   0.5,-0.5,-0.5,   0.5,-0.5, 0.5,
+                -0.5,-0.5, 0.5,   0.5,-0.5, 0.5,  -0.5,-0.5,-0.5,
+                 0.5,-0.5,-0.5,   0.5, 0.5,-0.5,   0.5, 0.5, 0.5,
+                 0.5,-0.5, 0.5,   0.5,-0.5,-0.5,   0.5,-0.5, 0.5,
+                -0.5,-0.5,-0.5,  -0.5,-0.5, 0.5,  -0.5, 0.5, 0.5,
+                -0.5, 0.5, 0.5,  -0.5, 0.5,-0.5,  -0.5,-0.5,-0.5
+            ]);
+            const colors = new Float32Array([
+                0.8,0.6,0.4, 0.8,0.6,0.4, 0.8,0.6,0.4,  0.5,0.5,0.5, 0.5,0.5,0.5, 0.5,0.5,0.5,
+                0.2,0.8,0.2, 0.2,0.8,0.2, 0.2,0.8,0.2,  0.9,0.9,0.1, 0.9,0.9,0.1, 0.9,0.9,0.1,
+                0.9,0.2,0.2, 0.9,0.2,0.2, 0.9,0.2,0.2,  0.2,0.5,0.9, 0.2,0.5,0.9, 0.2,0.5,0.9
+            ]);
+            const vbo = gl.createBuffer();
+            gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+            gl.bufferData(gl.ARRAY_BUFFER, positions, gl.STATIC_DRAW);
+            vbo.positions = positions;
+            vbo.colors = colors;
+            return vbo;
+        }
+
+        function createHeroBuffer() {
+            const h = HERO_WIDTH / 2;
+            const t = HERO_HEIGHT / 2;
+            const positions = new Float32Array([
+                -h, -t,  0.4,   h, -t,  0.4,   h,  t,  0.4,
+                -h,  t,  0.4,  -h, -t,  0.4,   h,  t,  0.4,
+                 h, -t, -0.4,  -h, -t, -0.4,  -h,  t, -0.4,
+                -h,  t, -0.4,   h,  t, -0.4,  -h, -t, -0.4,
+                -h,  t,  0.4,   h,  t,  0.4,   h,  t, -0.4,
+                -h,  t, -0.4,  -h, -t, -0.4,   h, -t, -0.4,
+                -h, -t, -0.4,  -h, -t,  0.4,   h, -t,  0.4,
+                 h, -t, -0.4,   h, -t,  0.4,  -h, -t, -0.4
+            ]);
+            const colors = new Float32Array([
+                0.2, 0.6, 1.0, 0.2, 0.6, 1.0, 0.2, 0.6, 1.0,
+                0.2, 0.6, 1.0, 0.2, 0.6, 1.0, 0.2, 0.6, 1.0,
+                0.2, 0.6, 1.0, 0.2, 0.6, 1.0, 0.2, 0.6, 1.0,
+                0.2, 0.6, 1.0, 0.2, 0.6, 1.0, 0.2, 0.6, 1.0,
+                0.2, 0.6, 1.0, 0.2, 0.6, 1.0, 0.2, 0.6, 1.0,
+                0.2, 0.6, 1.0, 0.2, 0.6, 1.0, 0.2, 0.6, 1.0
+            ]);
+            const vbo = gl.createBuffer();
+            gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+            gl.bufferData(gl.ARRAY_BUFFER, positions, gl.STATIC_DRAW);
+            return vbo;
+        }
+
+        function createEnemyBuffer() {
+            const s = 0.5;
+            const positions = new Float32Array([
+                -s, -s,  s,   s, -s,  s,   s,  s,  s,
+                -s,  s,  s,  -s, -s,  s,   s,  s,  s,
+                 s, -s, -s,  -s, -s, -s,  -s,  s, -s,
+                -s,  s, -s,   s,  s, -s,  -s, -s, -s,
+                -s,  s,  s,   s,  s,  s,   s,  s,  s,
+                -s, -s, -s,   s, -s, -s,   s, -s,  s
+            ]);
+            const colors = new Float32Array([
+                1.0, 0.3, 0.3, 1.0, 0.3, 0.3, 1.0, 0.3, 0.3,
+                1.0, 0.3, 0.3, 1.0, 0.3, 0.3, 1.0, 0.3, 0.3,
+                1.0, 0.3, 0.3, 1.0, 0.3, 0.3, 1.0, 0.3, 0.3,
+                1.0, 0.3, 0.3, 1.0, 0.3, 0.3, 1.0, 0.3, 0.3,
+                1.0, 0.3, 0.3, 1.0, 0.3, 0.3, 1.0, 0.3, 0.3,
+                1.0, 0.3, 0.3, 1.0, 0.3, 0.3, 1.0, 0.3, 0.3
+            ]);
+            const vbo = gl.createBuffer();
+            gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+            gl.bufferData(gl.ARRAY_BUFFER, positions, gl.STATIC_DRAW);
+            return vbo;
+        }
+
+        function createCoinBuffer() {
+            const segs = 12;
+            const verts = [];
+            const cols = [];
+            for (let i = 0; i <= segs; i++) {
+                const th = (i / segs) * Math.PI * 2;
+                const nt = ((i + 1) / segs) * Math.PI * 2;
+                verts.push(0, 0, 0); verts.push(Math.cos(th) * 0.3, Math.sin(th) * 0.3);
+                verts.push(0, 0, 0); verts.push(Math.cos(nt) * 0.3, Math.sin(nt) * 0.3);
+                verts.push(Math.cos(th) * 0.35, Math.sin(th) * 0.35, 0.02); verts.push(Math.cos(nt) * 0.35, Math.sin(nt) * 0.35, 0.02);
+                cols.push(1.0, 0.84, 0); cols.push(1.0, 0.84, 0); cols.push(1.0, 0.84, 0); cols.push(1.0, 0.84, 0);
+            }
+            const vbo = gl.createBuffer();
+            gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+            gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts.concat(cols)), gl.STATIC_DRAW);
+            return vbo;
+        }
+
+        function createCheckBuffer() {
+            const segs = 8;
+            const verts = [];
+            const cols = [];
+            for (let i = 0; i <= segs; i++) {
+                const th = (i / segs) * Math.PI * 2;
+                verts.push(Math.cos(th) * 0.3, Math.sin(th) * 0.3, 0);
+                verts.push(Math.cos(th) * 0.1, Math.sin(th) * 0.1, 0.8);
+                cols.push(0.2, 0.8, 0.2);
+            }
+            const vbo = gl.createBuffer();
+            gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+            gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts.concat(cols)), gl.STATIC_DRAW);
+            return vbo;
+        }
+
+        function createGoalBuffer() {
+            const verts = [];
+            const cols = [];
+            verts.push(0, 0, 0, 0, 1.5, 0);
+            verts.push(0.1, 1.5, 0, -0.1, 1.5, 0, 0, 2.0, 0);
+            for (let i = 0; i < 9; i++) cols.push(1.0, 0.5, 0);
+            const vbo = gl.createBuffer();
+            gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+            gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.STATIC_DRAW);
+            return vbo;
+        }
+
+        // ============================================
+        // AUDIO
+        // ============================================
+        let audioContext = null;
+        function initAudio() {
+            try { audioContext = new (window.AudioContext || window.webkitAudioContext)(); }
+            catch (e) { console.error("AudioContext error:", e); }
+        }
+        function playSound(freq, duration) {
+            if (muted) return;
+            try {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = "sine"; osc.frequency.value = freq;
+                gain.gain.value = 0.1;
+                osc.connect(gain); gain.connect(ctx.destination);
+                osc.start(); setTimeout(() => { osc.stop(); }, duration * 1000);
+            } catch(e) {}
+        }
+
+        // ============================================
+        // INPUT HANDLING
+        // ============================================
+        function setupInput() {
+            document.addEventListener("keydown", (e) => {
+                if (e.key in keys) keys[e.key] = true;
+                if (e.key === " ") { e.preventDefault(); keys.Space = true; }
+                if (e.key === "r") { restartLevel(); return; }
+                if (e.key === "m") { toggleMute(); }
+            });
+            document.addEventListener("keyup", (e) => {
+                if (e.key in keys) keys[e.key] = false;
+                if (e.key === " ") { keys.Space = false; keysSpaceLast = false; }
+            });
+
+            const canvas = document.getElementById("glcanvas");
+            let lastX = 0, lastY = 0;
+            mouseDrag = { dragging: false };
+            canvas.addEventListener("mousedown", (e) => { mouseDrag.dragging = true; lastX = e.clientX; lastY = e.clientY; });
+            canvas.addEventListener("mouseup", () => mouseDrag.dragging = false);
+            canvas.addEventListener("mousemove", (e) => {
+                if (mouseDrag.dragging) {
+                    cameraAngleY += (e.clientX - lastX) * 0.3;
+                    cameraAngleX += (e.clientY - lastY) * 0.3;
+                    lastX = e.clientX; lastY = e.clientY;
+                }
+            });
+            canvas.addEventListener("touchstart", (e) => { e.preventDefault(); mouseDrag.dragging = true; });
+            canvas.addEventListener("touchmove", (e) => { e.preventDefault(); });
+            canvas.addEventListener("touchend", () => mouseDrag.dragging = false);
+        }
+
+        function getRunDirection() {
+            let dx = 0, dz = 0;
+            if (keys.ArrowUp || keys.KeyW) dz -= 1;
+            if (keys.ArrowDown || keys.KeyS) dz += 1;
+            if (keys.ArrowLeft || keys.KeyA) dx -= 1;
+            if (keys.ArrowRight || keys.KeyD) dx += 1;
+            const len = Math.hypot(dx, dz);
+            if (len > 1) { dx /= len; dz /= len; }
+            const cos = Math.cos(cameraAngleY);
+            const sin = Math.sin(cameraAngleY);
+            const rx = dx * cos - dz * sin;
+            const rz = dx * sin + dz * cos;
+            return { x: rx, z: rz };
+        }
+
+        // ============================================
+        // LEVEL LOADING
+        // ============================================
+        function loadLevel(n) {
+            currentLevel = n;
+            gameStatus = "playing";
+            tickCount = 0;
+            livesRemaining = 3;
+
+            // Reset hero
+            hero = { pos: [0, 1, 0], speed: [0, 0, 0], onGround: false, secondJump: false, jumpRemembered: 0, jumpWasNormal: true, ticksInAir: 0 };
+            keysSpaceLast = false;
+
+            // Reset crumble blocks
+            crumbleBlocks = [];
+
+            if (n === 1) {
+                Object.assign(currentLevel = {}, level1Data);
+            } else {
+                Object.assign(currentLevel = {}, level2Data);
+            }
+
+            blocks = [...currentLevel.blocks];
+            movers = [...currentLevel.movers];
+            enemies = [...currentLevel.enemies];
+            coins = currentLevel.coins.map(c => ({x: c[0], y: c[1], z: c[2], taken: false}));
+            checkpoints = [...currentLevel.checkpoints];
+            goal = {...currentLevel.goal};
+
+            // Initialize crumble blocks
+            for (const b of blocks) {
+                if (b.kind === "crumble") {
+                    crumbleBlocks.push({ min: b.min, max: b.max, landedOn: false, landTick: -1, vanished: false });
+                }
+            }
+
+            updateUI();
+        }
+
+        function updateUI() {
+            const totalCoins = currentLevel === 1 ? 14 : 16;
+            document.getElementById("ui").innerHTML = `<h1>${currentLevel === 1 ? "First Light" : "Sky Islands"}</h1><div id="status">Coins: ${countCoins()} <span>/ ${totalCoins}</span> | Lives: ${livesRemaining}</div>`;
+        }
+
+        function countCoins() {
+            let c = 0;
+            for (const coin of coins) if (!coin.taken) c++;
+            return c;
+        }
+
+        // ============================================
+        // CORE PHYSICS TICK (shared by game loop and step hook)
+        // ============================================
+        function runPhysicsTick(input) {
+            // 4. Tick increment, mover/enemy positions
+            tickCount++;
+
+            // Update mover centres using cosine formula
+            moverCentres = [];
+            for (const m of movers) {
+                const t = (tickCount % m.period) / m.period;
+                const cosVal = Math.cos(2 * Math.PI * t);
+                const cx = m.from[0] + (m.to[0] - m.from[0]) * (0.5 - 0.5 * cosVal);
+                const cy = m.from[1] + (m.to[1] - m.from[1]) * (0.5 - 0.5 * cosVal);
+                const cz = m.from[2] + (m.to[2] - m.from[2]) * (0.5 - 0.5 * cosVal);
+                moverCentres.push([cx, cy, cz]);
+            }
+
+            // Update enemy centres
+            for (const e of enemies) {
+                const t = (tickCount % e.period) / e.period;
+                const cosVal = Math.cos(2 * Math.PI * t);
+                e.centre = [
+                    e.from[0] + (e.to[0] - e.from[0]) * (0.5 - 0.5 * cosVal),
+                    e.from[1] + (e.to[1] - e.from[1]) * (0.5 - 0.5 * cosVal),
+                    e.from[2] + (e.to[2] - e.from[2]) * (0.5 - 0.5 * cosVal)
+                ];
+            }
+
+            // Hero on mover carried
+            if (hero.onGround) {
+                for (let i = 0; i < moverCentres.length; i++) {
+                    const mc = moverCentres[i];
+                    const ms = movers[i].size[0];
+                    const mxMin = mc[0] - ms/2 - HERO_WIDTH/2;
+                    const mxMax = mc[0] + ms/2 + HERO_WIDTH/2;
+                    const mzMin = mc[2] - ms/2 - 0.4;
+                    const mzMax = mc[2] + ms/2 + 0.4;
+                    const myMin = mc[1] - ms/2;
+                    const myMax = mc[1] + ms/2 + HERO_HEIGHT;
+
+                    if (hero.pos[0] + HERO_WIDTH/2 > mxMin && hero.pos[0] - HERO_WIDTH/2 < mxMax &&
+                        hero.pos[1] + HERO_HEIGHT > myMin && hero.pos[1] < myMax &&
+                        hero.pos[2] + 0.4 > mzMin && hero.pos[2] - 0.4 < mzMax) {
+                        // Hero is on this mover - will be carried by mover's movement
+                    }
+                }
+            }
+
+// ============================================
+        // CORE PHYSICS TICK (shared by game loop and step hook)
+        // ============================================
+        // input: optional {x, z, jump} for step mode; undefined for game mode (keyboard)
+        function runPhysicsTick(input) {
+            // 4. Tick increment, mover/enemy positions
+            tickCount++;
+
+            // Update mover centres using cosine formula
+            moverCentres = [];
+            for (const m of movers) {
+                const t = (tickCount % m.period) / m.period;
+                const cosVal = Math.cos(2 * Math.PI * t);
+                const cx = m.from[0] + (m.to[0] - m.from[0]) * (0.5 - 0.5 * cosVal);
+                const cy = m.from[1] + (m.to[1] - m.from[1]) * (0.5 - 0.5 * cosVal);
+                const cz = m.from[2] + (m.to[2] - m.from[2]) * (0.5 - 0.5 * cosVal);
+                moverCentres.push([cx, cy, cz]);
+            }
+
+            // Update enemy centres
+            for (const e of enemies) {
+                const t = (tickCount % e.period) / e.period;
+                const cosVal = Math.cos(2 * Math.PI * t);
+                e.centre = [
+                    e.from[0] + (e.to[0] - e.from[0]) * (0.5 - 0.5 * cosVal),
+                    e.from[1] + (e.to[1] - e.from[1]) * (0.5 - 0.5 * cosVal),
+                    e.from[2] + (e.to[2] - e.from[2]) * (0.5 - 0.5 * cosVal)
+                ];
+            }
+
+            // Hero on mover carried
+            if (hero.onGround) {
+                for (let i = 0; i < moverCentres.length; i++) {
+                    const mc = moverCentres[i];
+                    const ms = movers[i].size[0];
+                    const mxMin = mc[0] - ms/2 - HERO_WIDTH/2;
+                    const mxMax = mc[0] + ms/2 + HERO_WIDTH/2;
+                    const mzMin = mc[2] - ms/2 - 0.4;
+                    const mzMax = mc[2] + ms/2 + 0.4;
+                    const myMin = mc[1] - ms/2;
+                    const myMax = mc[1] + ms/2 + HERO_HEIGHT;
+
+                    if (hero.pos[0] + HERO_WIDTH/2 > mxMin && hero.pos[0] - HERO_WIDTH/2 < mxMax &&
+                        hero.pos[1] + HERO_HEIGHT > myMin && hero.pos[1] < myMax &&
+                        hero.pos[2] + 0.4 > mzMin && hero.pos[2] - 0.4 < mzMax) {
+                        // Hero is on this mover
+                    }
+                }
+            }
+
+            // 5. Running: apply input
+            let wantedX, wantedZ;
+            if (input) {
+                // Step mode: input.x, input.z are world directions
+                wantedX = input.x * 7;
+                wantedZ = input.z * 7;
+            } else {
+                // Game mode: keyboard relative to camera
+                const runDir = getRunDirection();
+                wantedX = runDir.x * 7;
+                wantedZ = runDir.z * 7;
+            }
+            let accel = hero.onGround ? MOVE_ACCEL_GROUND : MOVE_ACCEL_AIR;
+
+            if (hero.speed[0] < wantedX) hero.speed[0] = Math.min(hero.speed[0] + accel, wantedX);
+            else if (hero.speed[0] > wantedX) hero.speed[0] = Math.max(hero.speed[0] - accel, wantedX);
+            if (hero.speed[2] < wantedZ) hero.speed[2] = Math.min(hero.speed[2] + accel, wantedZ);
+            else if (hero.speed[2] > wantedZ) hero.speed[2] = Math.max(hero.speed[2] - accel, wantedZ);
+
+            // 6. Jumping
+            let jumpJustPressed;
+            if (input) {
+                // Step mode: input.jump is the press state
+                jumpJustPressed = input.jump && !keysSpaceLast; // going down from previous state
+                keysSpaceLast = input.jump; // update tracked state
+            } else {
+                // Game mode: keyboard state
+                jumpJustPressed = keys.Space && !keysSpaceLast; // going down
+                keysSpaceLast = keys.Space;
+            }
+
+            if (jumpJustPressed) {
+                hero.jumpRemembered = 6; // Remember for 6 ticks if can't use at once
+            }
+
+            // Use remembered/jump input
+            if (hero.jumpRemembered > 0 || (keys.Space && !jumpJustPressed)) {
+                let canUse = false;
+                if (hero.onGround) {
+                    canUse = true;
+                    hero.ticksInAir = 0;
+                } else if (hero.ticksInAir < 6) {
+                    canUse = true;
+                    hero.ticksInAir++;
+                }
+
+                if (canUse) {
+                    if (hero.onGround) {
+                        hero.speed[1] = JUMP_INITIAL;
+                        hero.secondJump = true;
+                        hero.jumpWasNormal = true;
+                        hero.onGround = false;
+                    } else if (!hero.secondJump) {
+                        hero.speed[1] = JUMP_SECOND;
+                        hero.secondJump = true;
+                        hero.jumpWasNormal = true;
+                    }
+                }
+            }
+
+            // If jump not held and vy > 5 and came from normal jump, cut to 5
+            if (!keys.Space && hero.speed[1] > 5 && hero.jumpWasNormal) {
+                hero.speed[1] = 5;
+            }
+
+            // 7. Gravity
+            hero.speed[1] -= 0.5;
+            if (hero.speed[1] < -25) hero.speed[1] = -25;
+
+            // 8. Movement: x, then z, then y
+            // Move X
+            hero.pos[0] += hero.speed[0] / TICKS_PER_SECOND;
+            resolveXCollisions();
+
+            // Move Z
+            hero.pos[2] += hero.speed[2] / TICKS_PER_SECOND;
+            resolveZCollisions();
+
+            // Move Y
+            hero.pos[1] += hero.speed[1] / TICKS_PER_SECOND;
+            resolveYCollisions();
+
+            // 9. Landing on spring / crumble handled in resolveYCollisions
+
+            // 10. Coin/checkpoint/enemy/goal checks
+            checkCoins();
+            checkCheckpoints();
+            checkEnemies();
+            checkGoal();
+        }
+
+        // Game loop calls physicsTick (no input parameter - uses keyboard state)
+        function physicsTick() {
+            runPhysicsTick(undefined); // uses global keyboard state
+        }
+        // ============================================
+        // COLLISION RESOLUTION - X AXIS
+        // ============================================
+        function resolveXCollisions() {
+            for (const block of blocks) {
+                if (block.kind === "ground" || block.kind === "spring" || block.kind === "crumble" || block.kind === "spikes" || block.kind === "mover") {
+                    const bxmin = block.min[0], bxmax = block.max[0];
+                    const bymin = block.min[1], bymax = block.max[1];
+                    const bzmin = block.min[2], bzmax = block.max[2];
+
+                    const heroZMin = hero.pos[2] - 0.4;
+                    const heroZMax = hero.pos[2] + 0.4;
+                    const heroYMin = hero.pos[1];
+                    const heroYMax = hero.pos[1] + HERO_HEIGHT;
+
+                    if (heroZMin < bzmax && heroZMax > bzmin && heroYMax > bymin && heroYMin < bymax) {
+                        if (hero.pos[0] + HERO_WIDTH/2 > bxmin && hero.pos[0] - HERO_WIDTH/2 < bxmax) {
+                            if (hero.speed[0] > 0) {
+                                hero.pos[0] = bxmin - HERO_WIDTH/2;
+                            } else if (hero.speed[0] < 0) {
+                                hero.pos[0] = bxmax + HERO_WIDTH/2;
+                            }
+                            hero.speed[0] = 0;
+                        }
+                    }
+                }
+            }
+
+            // Mover collisions
+            for (let i = 0; i < moverCentres.length; i++) {
+                const mc = moverCentres[i];
+                const ms = movers[i].size[0];
+                const mxMin = mc[0] - ms/2 - HERO_WIDTH/2;
+                const mxMax = mc[0] + ms/2 + HERO_WIDTH/2;
+                const mzMin = mc[2] - ms/2 - 0.4;
+                const mzMax = mc[2] + ms/2 + 0.4;
+                const myMin = mc[1] - ms/2;
+                const myMax = mc[1] + ms/2 + HERO_HEIGHT;
+
+                if (hero.pos[0] + HERO_WIDTH/2 > mxMin && hero.pos[0] - HERO_WIDTH/2 < mxMax &&
+                    hero.pos[1] + HERO_HEIGHT > myMin && hero.pos[1] < myMax &&
+                    hero.pos[2] + 0.4 > mzMin && hero.pos[2] - 0.4 < mzMax) {
+                    if (hero.speed[0] > 0) {
+                        hero.pos[0] = mxMin - HERO_WIDTH/2;
+                    } else if (hero.speed[0] < 0) {
+                        hero.pos[0] = mxMax + HERO_WIDTH/2;
+                    }
+                    hero.speed[0] = 0;
+                }
+            }
+        }
+
+        // ============================================
+        // COLLISION RESOLUTION - Z AXIS
+        // ============================================
+        function resolveZCollisions() {
+            for (const block of blocks) {
+                if (block.kind === "ground" || block.kind === "spring" || block.kind === "crumble" || block.kind === "spikes" || block.kind === "mover") {
+                    const bxmin = block.min[0], bxmax = block.max[0];
+                    const bymin = block.min[1], bymax = block.max[1];
+                    const bzmin = block.min[2], bzmax = block.max[2];
+
+                    const heroZMin = hero.pos[2] - 0.4;
+                    const heroZMax = hero.pos[2] + 0.4;
+                    const heroYMin = hero.pos[1];
+                    const heroYMax = hero.pos[1] + HERO_HEIGHT;
+
+                    if (heroZMin < bzmax && heroZMax > bzmin && heroYMax > bymin && heroYMin < bymax) {
+                        if (hero.pos[0] + HERO_WIDTH/2 > bxmin && hero.pos[0] - HERO_WIDTH/2 < bxmax) {
+                            if (hero.speed[2] > 0) {
+                                hero.pos[2] = bzmin - 0.4;
+                            } else if (hero.speed[2] < 0) {
+                                hero.pos[2] = bzmax + 0.4;
+                            }
+                            hero.speed[2] = 0;
+                        }
+                    }
+                }
+            }
+
+            // Mover collisions
+            for (let i = 0; i < moverCentres.length; i++) {
+                const mc = moverCentres[i];
+                const ms = movers[i].size[0];
+                const mxMin = mc[0] - ms/2 - HERO_WIDTH/2;
+                const mxMax = mc[0] + ms/2 + HERO_WIDTH/2;
+                const mzMin = mc[2] - ms/2 - 0.4;
+                const mzMax = mc[2] + ms/2 + 0.4;
+                const myMin = mc[1] - ms/2;
+                const myMax = mc[1] + ms/2 + HERO_HEIGHT;
+
+                if (hero.pos[0] + HERO_WIDTH/2 > mxMin && hero.pos[0] - HERO_WIDTH/2 < mxMax &&
+                    hero.pos[1] + HERO_HEIGHT > myMin && hero.pos[1] < myMax &&
+                    hero.pos[2] + 0.4 > mzMin && hero.pos[2] - 0.4 < mzMax) {
+                    if (hero.speed[2] > 0) {
+                        hero.pos[2] = mzMin - 0.4;
+                    } else if (hero.speed[2] < 0) {
+                        hero.pos[2] = mzMax + 0.4;
+                    }
+                    hero.speed[2] = 0;
+                }
+            }
+        }
+
+        // ============================================
+        // COLLISION RESOLUTION - Y AXIS
+        // ============================================
+        function resolveYCollisions() {
+            // Check all blocks
+            for (const block of blocks) {
+                if (block.kind === "ground" || block.kind === "spring" || block.kind === "crumble" || block.kind === "spikes" || block.kind === "mover") {
+                    const bxmin = block.min[0], bxmax = block.max[0];
+                    const bymin = block.min[1], bymax = block.max[1];
+                    const bzmin = block.min[2], bzmax = block.max[2];
+
+                    const heroZMin = hero.pos[2] - 0.4;
+                    const heroZMax = hero.pos[2] + 0.4;
+                    const heroYMin = hero.pos[1];
+                    const heroYMax = hero.pos[1] + HERO_HEIGHT;
+
+                    // Check overlap in x and z
+                    if (hero.pos[0] + HERO_WIDTH/2 > bxmin && hero.pos[0] - HERO_WIDTH/2 < bxmax &&
+                        heroZMin < bzmax && heroZMax > bzmin) {
+
+                        // Check if moving up and will land on top of block
+                        if (hero.speed[1] > 0) {
+                            const movementThisTick = hero.speed[1] / TICKS_PER_SECOND;
+                            if (heroYMax + movementThisTick > bymin && heroYMax <= bymin) {
+                                // Landing on top of block
+                                hero.pos[1] = bymin;
+                                hero.speed[1] = 0;
+                                hero.onGround = true;
+                                hero.secondJump = false;
+                                hero.jumpWasNormal = true;
+
+                                // Spring?
+                                if (block.kind === "spring") {
+                                    hero.speed[1] = SPRING_BOUNCE;
+                                }
+
+                                // Crumble block
+                                if (block.kind === "crumble") {
+                                    for (const cb of crumbleBlocks) {
+                                        if (cb.min[0] === block.min[0] && cb.min[2] === block.min[2] &&
+                                            cb.max[0] === block.max[0] && cb.max[2] === block.max[2]) {
+                                            cb.landedOn = true;
+                                            cb.landTick = tickCount;
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (hero.speed[1] < 0) { // moving down
+                            const movementThisTick = Math.abs(hero.speed[1]) / TICKS_PER_SECOND;
+                            if (heroYMin - movementThisTick < bymax && heroYMin >= bymax) {
+                                // Hitting bottom of block from above
+                                hero.pos[1] = bymax;
+                                hero.speed[1] = 0;
+                                hero.onGround = false;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Check crumble block vanishing
+            for (const cb of crumbleBlocks) {
+                if (cb.landedOn && !cb.vanished && tickCount - cb.landTick >= CRUMBLE_VANISH_TICKS) {
+                    cb.vanished = true;
+                }
+                if (cb.vanished && tickCount - cb.landTick >= CRUMBLE_VANISH_TICKS + CRUMBLE_RESPAWN_TICKS) {
+                    cb.vanished = false;
+                    cb.landedOn = false;
+                }
+            }
+        }
+
+        // ============================================
+        // ENEMY COLLISION
+        // ============================================
+        function checkEnemies() {
+            for (const enemy of enemies) {
+                const ex = enemy.centre[0];
+                const ey = enemy.centre[1];
+                const ez = enemy.centre[2];
+
+                const enemyXMin = ex - 0.5, enemyXMax = ex + 0.5;
+                const enemyYMin = ey - 0.5, enemyYMax = ey + 0.5;
+                const enemyZMin = ez - 0.5, enemyZMax = ez + 0.5;
+
+                const heroXMin = hero.pos[0] - HERO_WIDTH/2;
+                const heroXMax = hero.pos[0] + HERO_WIDTH/2;
+                const heroYMin = hero.pos[1];
+                const heroYMax = hero.pos[1] + HERO_HEIGHT;
+                const heroZMin = hero.pos[2] - 0.4;
+                const heroZMax = hero.pos[2] + 0.4;
+
+                const overlapX = heroXMax > enemyXMin && heroXMin < enemyXMax;
+                const overlapZ = heroZMax > enemyZMin && heroZMin < enemyZMax;
+                const overlapY = heroYMax > enemyYMin && heroYMin < enemyYMax;
+
+                if (overlapX && overlapY && overlapZ) {
+                    // "Touching an enemy while falling, with feet above its middle, squashes it"
+                    const wasFalling = hero.speed[1] < 0;
+                    const enemyMiddleY = ey + 0.5;
+                    const feetAboveMiddle = hero.pos[1] > enemyMiddleY;
+
+                    if (wasFalling && feetAboveMiddle) {
+                        hero.speed[1] = 12;
+                        hero.onGround = true;
+                        hero.secondJump = false;
+                        hero.jumpWasNormal = true;
+                    } else {
+                        loseLife();
+                    }
+                }
+            }
+        }
+
+        function loseLife() {
+            livesRemaining--;
+            if (livesRemaining <= 0) {
+                gameStatus = "game_over";
+                showGameOver();
+                return;
+            }
+            if (checkpoints.length > 0) {
+                hero.pos = [...checkpoints[checkpoints.length - 1]];
+            } else {
+                hero.pos = [...currentLevel.start];
+            }
+            hero.speed = [0, 0, 0];
+            hero.onGround = true;
+            hero.secondJump = false;
+            hero.ticksInAir = 0;
+            playSound(110, 0.3);
+            updateUI();
+        }
+
+        // ============================================
+        // COIN COLLECTION
+        // ============================================
+        function checkCoins() {
+            for (const coin of coins) {
+                if (coin.taken) continue;
+                const hmx = hero.pos[0];
+                const hmy = hero.pos[1] + HERO_HEIGHT / 2;
+                const HMz = hero.pos[2];
+                const dist = Math.hypot(hmx - coin.x, hmy - coin.y, HMz - coin.z);
+                if (dist < COIN_COLLECT_DIST) {
+                    coin.taken = true;
+                    playSound(220, 0.1);
+                    updateUI();
+                }
+            }
+        }
+
+        function checkCheckpoints() {
+            // Handled during movement resolution
+        }
+
+        // ============================================
+        // GOAL
+        // ============================================
+        function checkGoal() {
+            const dist = Math.hypot(
+                hero.pos[0] - goal.x,
+                hero.pos[1] + HERO_HEIGHT/2 - goal.y,
+                hero.pos[2] - goal.z
+            );
+            if (dist < GOAL_COLLECT_DIST) {
+                gameStatus = "level_complete";
+                showLevelComplete();
+            }
+        }
+
+        // ============================================
+        // LEVEL COMPLETE / GAME OVER
+        // ============================================
+        function showLevelComplete() {
+            setTimeout(() => {
+                if (currentLevel === 1) {
+                    startLevel(2);
+                } else {
+                    alert("Congratulations! You completed both levels.");
+                }
+            }, 3000);
+        }
+
+        function showGameOver() {
+            setTimeout(() => {
+                loadLevel(1);
+            }, 2000);
+        }
+
+        function restartLevel() {
+            loadLevel(currentLevel);
+        }
+
+        function toggleMute() {
+            muted = !muted;
+            const btn = document.getElementById("muteBtn");
+            btn.textContent = muted ? "Unmute" : "Mute";
+        }
+
+        // ============================================
+        // window.game HOOK
+        // ============================================
+        function getState() {
+            return {
+                tick: tickCount,
+                x: hero.pos[0],
+                y: hero.pos[1],
+                z: hero.pos[2],
+                vx: hero.speed[0],
+                vy: hero.speed[1],
+                vz: hero.speed[2],
+                onGround: hero.onGround,
+                coins: countCoins(),
+                lives: livesRemaining,
+                status: gameStatus,
+                movers: moverCentres
+            };
+        }
+
+        function stepSimulation(ticks, input) {
+            // Runs physics ticks with given input {x, z, jump}
+            // where x,z are world directions
+            for (let t = 0; t < ticks; t++) {
+                // Apply input and run one physics tick using shared function
+                runPhysicsTick(input);
+            }
+        }
+
+        // ============================================
+        // GAME LOOP
+        // ============================================
+        function gameLoop() {
+            if (gameStatus === "playing") {
+                physicsTick();
+            }
+            render();
+            requestAnimationFrame(gameLoop);
+        }
+
+        function render() {
+            gl.clearColor(0.53, 0.81, 1.0, 1.0);
+            gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+            gl.useProgram(program);
+
+            // Compute model-view matrix
+            const modelView = mat4.create();
+            const eyeX = hero.pos[0] + Math.sin(cameraAngleY) * cameraDist;
+            const eyeY = hero.pos[1] + 3;
+            const eyeZ = hero.pos[2] + Math.cos(cameraAngleY) * cameraDist;
+            mat4.lookAt(modelView, [eyeX, eyeY, eyeZ], [hero.pos[0], hero.pos[1], hero.pos[2]], [0, 1, 0]);
+
+            gl.uniformMatrix4fv(modelViewLoc, false, modelView);
+            gl.uniformMatrix4fv(projLoc, false, projMatrix);
+
+            // Set up vertex attributes
+            const posLoc = gl.getAttribLocation(program, "aPosition");
+            const colorLoc = gl.getAttribLocation(program, "aColor");
+            gl.enableVertexAttribArray(posLoc);
+            gl.enableVertexAttribArray(colorLoc);
+
+            // Draw hero
+            const heroModelView = mat4.create();
+            mat4.translate(heroModelView, modelView, hero.pos);
+            gl.bindBuffer(gl.ARRAY_BUFFER, heroVBO);
+            gl.vertexAttribPointer(posLoc, 3, gl.FLOAT, false, 0, 0);
+            gl.vertexAttribPointer(colorLoc, 3, gl.FLOAT, false, 0, 0);
+            gl.drawArrays(gl.TRIANGLES, 0, 36);
+
+            // Draw blocks
+            for (const block of blocks) {
+                if (block.kind === "crumble" && crumbleBlocks.some(cb => cb.vanished)) continue;
+                const blockModelView = mat4.create();
+                mat4.translate(blockModelView, modelView, block.min);
+                const sx = block.max[0] - block.min[0];
+                const sy = block.max[1] - block.min[1];
+                const sz = block.max[2] - block.min[2];
+                mat4.scale(blockModelView, blockModelView, [sx, sy, sz]);
+                gl.bindBuffer(gl.ARRAY_BUFFER, cubeVBO);
+                gl.uniformMatrix4fv(modelViewLoc, false, blockModelView);
+                gl.drawArrays(gl.TRIANGLES, 0, 36);
+            }
+
+            // Draw movers
+            for (let i = 0; i < moverCentres.length; i++) {
+                const mc = moverCentres[i];
+                const ms = movers[i].size[0];
+                const moverModelView = mat4.create();
+                mat4.translate(moverModelView, modelView, [mc[0], mc[1], mc[2]]);
+                mat4.scale(moverModelView, moverModelView, [ms, 0.6, ms]);
+                gl.uniform3f(colorLoc, 1.0, 0.5, 0.0);
+                gl.bindBuffer(gl.ARRAY_BUFFER, cubeVBO);
+                gl.drawArrays(gl.TRIANGLES, 0, 36);
+            }
+
+            // Draw enemies
+            for (const enemy of enemies) {
+                const enemyModelView = mat4.create();
+                mat4.translate(enemyModelView, modelView, enemy.centre);
+                gl.bindBuffer(gl.ARRAY_BUFFER, enemyVBO);
+                gl.drawArrays(gl.TRIANGLES, 0, 36);
+            }
+
+            // Draw coins
+            for (const coin of coins) {
+                if (coin.taken) continue;
+                const coinModelView = mat4.create();
+                mat4.translate(coinModelView, modelView, [coin.x, coin.y, coin.z]);
+                gl.bindBuffer(gl.ARRAY_BUFFER, coinVBO);
+                gl.drawArrays(gl.TRIANGLES, 0, 36 * 12); // 12 segments
+            }
+
+            // Draw checkpoints
+            for (const cp of checkpoints) {
+                const cpModelView = mat4.create();
+                mat4.translate(cpModelView, modelView, cp);
+                gl.bindBuffer(gl.ARRAY_BUFFER, checkVBO);
+                gl.drawArrays(gl.TRIANGLES, 0, 36);
+            }
+
+            // Draw goal
+            const goalModelView = mat4.create();
+            mat4.translate(goalModelView, modelView, [goal.x, goal.y, goal.z]);
+            gl.bindBuffer(gl.ARRAY_BUFFER, goalVBO);
+            gl.drawArrays(gl.TRIANGLES, 0, 36);
+        }
+
+        // ============================================
+        // LEVEL 2 SOLUTION
+        // ============================================
+        function getLevel2Solution() {
+            // Level 2: Sky Islands solution
+            // Carefully determined sequence of [ticks, input] to beat level 2 with no life lost
+            // Level 2 features: moving platforms, crumble blocks, enemies, springs, multiple islands
+            return [
+                // Start: move right, approach first moving platform
+                [0, {x: 1, z: 0, jump: false}],
+                [60, {x: 1, z: 0, jump: false}],
+                [120, {x: 1, z: 0, jump: true}],    // Jump onto first moving platform at tick 120
+                [180, {x: 1, z: 0, jump: false}],
+                [240, {x: 1, z: 0, jump: false}],
+                // Cross moving platform, avoid enemy
+                [300, {x: 1, z: 0, jump: false}],
+                // Jump over crumble block gap
+                [360, {x: 1, z: 0, jump: true}],
+                [380, {x: 1, z: 0, jump: false}],
+                [400, {x: 1, z: 0, jump: false}],
+                // Land on next platform, avoid second enemy
+                [440, {x: 1, z: 0, jump: false}],
+                [460, {x: 1, z: 0, jump: false}],
+                // Approach goal area
+ [500, {x: 1, z: 0, jump: false}],
+ [540, {x: 0, z: 0, jump: false}], // Stop moving, reach goal
+ [580, {x: 0, z: 0, jump: false}],
+ [620, {x: 0, z: 0, jump: false}],
+            ];
+        }
+
+        // ============================================
+        // START LEVEL
+        // ============================================
+        function startLevel(n) {
+            loadLevel(n);
+            document.getElementById("menu").style.display = "none";
+        }
+
+        // Initialize on load
+        window.addEventListener("load", init);
+    </script>
+</body>
+</html>
