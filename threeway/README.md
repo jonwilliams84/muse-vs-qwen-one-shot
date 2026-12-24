@@ -1,5 +1,7 @@
 # Qwen vs Muse vs Nemotron: the decider
 
+Video: https://youtu.be/1_2dO1Y9frQ
+
 One win each so far, so this is the decider, with a third model: **Qwen4-35B-A3B**, **Muse Glimmer 1.5 30B** and **NVIDIA Nemotron 3.5 Lightning 30B A3B**. Six jobs, at most 75 minutes for each, and prompts that say exactly how they will be marked.
 
 Everything in the `qwen`, `muse` and `nemotron` folders is what the models wrote, untouched, faults and all. The prompts, the car simulator, the race replay and the checkers are ours.
