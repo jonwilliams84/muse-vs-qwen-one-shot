@@ -1,6 +1,7 @@
 {
-  "name": "muse-vs-qwen-one-shot",
+  "name": "one-shot-ai-tests",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "check:qwen": "CH=chrome node round2/checker/judge.mjs round2/qwen",
