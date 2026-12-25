@@ -1,6 +1,8 @@
 # Muse vs Qwen: one shot each
 
-**New: [the decider](threeway)**, with six new jobs and a third model, Nemotron.
+**New: [NemoChonk Nano, twice](nemochonk)**. Mistral's model does all fourteen jobs on two different servers.
+
+Also here: [the decider](threeway), with six new jobs and a third model, Nemotron.
 
 Also here: [the rematch](rematch), with four jobs and much tighter prompts.
 

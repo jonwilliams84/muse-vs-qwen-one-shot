@@ -1,0 +1,1008 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Schwarzschild — a flyable black hole</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #020308; }
+  body { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #d9e6f2; }
+  #scene { position: fixed; inset: 0; display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+  #scene.dragging { cursor: grabbing; }
+  .panel {
+    position: fixed; z-index: 2; pointer-events: none; user-select: none;
+    border: 1px solid rgba(151, 193, 220, .22); border-radius: 10px;
+    background: linear-gradient(135deg, rgba(10, 17, 29, .82), rgba(5, 9, 17, .64));
+    box-shadow: 0 8px 32px rgba(0, 0, 0, .22), inset 0 1px 0 rgba(255, 255, 255, .035);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  }
+  #hud { left: 22px; top: 22px; width: 246px; padding: 15px 17px 14px; }
+  .eyebrow { color: #8ba5b9; font-size: 9px; letter-spacing: .18em; text-transform: uppercase; }
+  h1 { margin: 5px 0 13px; font-size: 15px; line-height: 1.2; font-weight: 500; letter-spacing: .08em; color: #eef5fb; }
+  .rule { height: 1px; margin: 0 0 12px; background: linear-gradient(90deg, rgba(126, 189, 218, .48), rgba(126, 189, 218, 0)); }
+  .readout { display: flex; justify-content: space-between; align-items: baseline; margin: 7px 0; font-size: 11px; }
+  .readout .label { color: #8299aa; letter-spacing: .08em; }
+  .readout .value { color: #d8f2ff; font-variant-numeric: tabular-nums; }
+  .readout .value.accent { color: #9edcf0; }
+  .keys { margin-top: 13px; padding-top: 11px; border-top: 1px solid rgba(151, 193, 220, .13); }
+  .keyrow { display: flex; gap: 9px; align-items: baseline; margin: 6px 0; color: #91a6b6; font-size: 10px; line-height: 1.25; }
+  kbd { display: inline-block; min-width: 18px; padding: 2px 5px; border: 1px solid rgba(166, 204, 224, .28); border-radius: 4px; color: #d5e9f4; background: rgba(135, 181, 207, .07); font: inherit; text-align: center; }
+  .keyrow span:last-child { flex: 1; }
+  #mode { margin-top: 11px; min-height: 12px; color: #79c9dc; font-size: 9px; letter-spacing: .06em; }
+  #probe-panel { right: 22px; top: 22px; width: 238px; padding: 14px 16px; display: none; }
+  #probe-panel.visible { display: block; }
+  #probe-panel .probe-title { color: #f1c49c; font-size: 10px; letter-spacing: .13em; text-transform: uppercase; }
+  #probe-status { margin: 5px 0 12px; color: #9aabb7; font-size: 9px; line-height: 1.4; }
+  .clock { margin: 9px 0; }
+  .clock .clock-label { color: #8299aa; font-size: 9px; letter-spacing: .1em; text-transform: uppercase; }
+  .clock .clock-value { margin-top: 3px; color: #f4e4d2; font-size: 17px; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+  .clock.far .clock-value { color: #b9d9e8; }
+  .probe-note { margin-top: 11px; padding-top: 9px; border-top: 1px solid rgba(220, 181, 145, .16); color: #9b8e83; font-size: 9px; line-height: 1.45; }
+  #hint { position: fixed; z-index: 2; left: 50%; bottom: 20px; transform: translateX(-50%); pointer-events: none; color: rgba(182, 207, 220, .56); font-size: 10px; letter-spacing: .08em; white-space: nowrap; }
+  #error { position: fixed; inset: 0; display: none; place-items: center; padding: 30px; text-align: center; color: #e7b6a6; background: #020308; }
+  @media (max-width: 650px) {
+    #hud { left: 12px; top: 12px; width: 210px; padding: 12px; }
+    #probe-panel { right: 12px; top: 12px; width: 190px; }
+    #hint { bottom: 12px; font-size: 9px; }
+    h1 { font-size: 13px; }
+  }
+</style>
+</head>
+<body>
+<canvas id="scene" aria-label="Real-time Schwarzschild black hole"></canvas>
+<section id="hud" class="panel">
+  <div class="eyebrow">Relativistic field / M = 1</div>
+  <h1>SCHWARZSCHILD</h1>
+  <div class="rule"></div>
+  <div class="readout"><span class="label">CAMERA RADIUS</span><span id="distance" class="value accent">36.0 M</span></div>
+  <div class="readout"><span class="label">FRAME RATE</span><span id="fps" class="value">— fps</span></div>
+  <div class="readout"><span class="label">VERTICAL FOV</span><span id="fov" class="value">50.0°</span></div>
+  <div class="keys">
+    <div class="keyrow"><kbd>DRAG</kbd><span>orbit the hole</span></div>
+    <div class="keyrow"><kbd>WHEEL</kbd><span>move from r = 5 to 60</span></div>
+    <div class="keyrow"><kbd>D</kbd><span>show / hide gas disc</span></div>
+    <div class="keyrow"><kbd>G</kbd><span>light-path grid</span></div>
+    <div class="keyrow"><kbd>P</kbd><span>drop a probe at r = 12</span></div>
+  </div>
+  <div id="mode">G = c = 1 · horizon r = 2</div>
+</section>
+<section id="probe-panel" class="panel">
+  <div class="probe-title">Radial probe / r₀ = 12</div>
+  <div id="probe-status">released from rest</div>
+  <div class="clock"><div class="clock-label">Probe proper time τ</div><div id="probe-tau" class="clock-value">0.00 M</div></div>
+  <div class="clock far"><div class="clock-label">Far-away time t</div><div id="probe-far" class="clock-value">0.00 M</div></div>
+  <div class="probe-note">The far clock diverges at the horizon.<br>The probe clock stops at horizon crossing.</div>
+</section>
+<div id="hint">drag to orbit · scroll to approach · the camera drifts after 5 s</div>
+<div id="error">This experiment needs WebGL2. Open it in a current desktop browser.</div>
+<script>
+(() => {
+  'use strict';
+
+  // Schwarzschild geometry in units G = c = M = 1.
+  // The photon equation is u'' + u = 3u^2, where u = 1/r and
+  // the derivative is with respect to the orbital-plane angle.
+  const PI = Math.PI;
+  const TAU = 2 * PI;
+  const DEG = PI / 180;
+  const BC = 3 * Math.sqrt(3); // critical impact parameter, r = 3 photon sphere
+  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+
+  function adaptiveSimpson(f, a, b, tolerance, depth) {
+    const fa = f(a), fb = f(b), m = (a + b) * 0.5, fm = f(m);
+    const whole = (b - a) * (fa + 4 * fm + fb) / 6;
+    function recurse(a, b, fa, fm, fb, whole, tol, depth) {
+      const m = (a + b) * 0.5, l = (a + m) * 0.5, r = (m + b) * 0.5;
+      const fl = f(l), fr = f(r);
+      const left = (m - a) * (fa + 4 * fl + fm) / 6;
+      const right = (b - m) * (fm + 4 * fr + fb) / 6;
+      const delta = left + right - whole;
+      if (depth <= 0 || Math.abs(delta) <= 15 * tol) return left + right + delta / 15;
+      return recurse(a, m, fa, fl, fm, left, tol * 0.5, depth - 1) +
+             recurse(m, b, fm, fr, fb, right, tol * 0.5, depth - 1);
+    }
+    return recurse(a, b, fa, fm, fb, whole, tolerance, depth);
+  }
+
+  function integrateSmooth(f, a, b, tolerance) {
+    // Short initial panels keep the near-critical logarithmic structure visible
+    // to the adaptive integrator instead of hiding it between two endpoints.
+    const panels = Math.max(1, Math.ceil((b - a) / 1.5));
+    const h = (b - a) / panels;
+    let sum = 0;
+    for (let i = 0; i < panels; i++) {
+      sum += adaptiveSimpson(f, a + i * h, a + (i + 1) * h, tolerance / panels, 18);
+    }
+    return sum;
+  }
+
+  // Total angle between the incoming and outgoing asymptotes.  For b > bc,
+  // let up be the smallest positive root of b^-2 - u^2 + 2u^3 = 0.
+  // Factoring the cubic and putting u = up sin(theta) removes the integrable
+  // periapsis singularity.  The second, exponential panel also resolves the
+  // logarithmic approach to the critical ray without a table of values.
+  function deflection(impact) {
+    const b = Number(impact);
+    if (!Number.isFinite(b) || b <= BC) return null;
+    const target = 1 / (b * b);
+    let lo = 0, hi = 1 / 3;
+    for (let i = 0; i < 72; i++) {
+      const mid = (lo + hi) * 0.5;
+      if (mid * mid * (1 - 2 * mid) < target) lo = mid;
+      else hi = mid;
+    }
+    const up = (lo + hi) * 0.5;
+    const sum = 0.5 - up;
+    const disc = Math.sqrt(sum * (0.5 + 3 * up));
+    const un = (sum - disc) * 0.5;
+    const u2 = (sum + disc) * 0.5;
+    const delta = Math.max(0, u2 - up);
+
+    function hTheta(theta) {
+      const sn = Math.sin(theta), u = up * sn;
+      const a = u - un, c = u2 - u;
+      return Math.sqrt(up * (1 + sn) / (2 * a * c));
+    }
+    let integral = integrateSmooth(hTheta, 0, PI / 4, 1e-9);
+
+    // theta = pi/2 - psi, psi = (pi/4) exp(-s).  This makes the
+    // near-critical endpoint a smooth, bounded function of s.
+    const psi0 = PI / 4;
+    const endA = up - un;
+    const endScale = Math.sqrt(up / (endA * Math.max(delta, 1e-300)));
+    const sMax = Math.min(160, Math.max(12, Math.log(psi0 * endScale / 1e-9) + 3));
+    function hTransformed(s) {
+      const psi = psi0 * Math.exp(-s), c = Math.cos(psi), u = up * c;
+      const a = u - un, bFactor = delta + up * (1 - c);
+      return Math.sqrt(up * (1 + c) / (2 * a * bFactor)) * psi;
+    }
+    integral += integrateSmooth(hTransformed, 0, sMax, 1e-8);
+    const angle = 2 * integral - PI;
+    return angle > 0 ? angle : 0;
+  }
+
+  // Timelike circular geodesics exist for r > 3; r = 3 is the null limit.
+  function orbit(r) {
+    r = Number(r);
+    if (!Number.isFinite(r) || r < 3) return null;
+    return { period: TAU * Math.pow(r, 1.5), clock: Math.sqrt(Math.max(0, 1 - 3 / r)) };
+  }
+
+  // Radial fall from rest at r0.  With r = r0 cos^2(eta/2),
+  // tau = sqrt(r0^3/8) (eta + sin eta).  Evaluate at the horizon eta_h.
+  function fall(r0) {
+    r0 = Number(r0);
+    if (!Number.isFinite(r0) || r0 < 2) return null;
+    if (r0 === 2) return 0;
+    const etaH = 2 * Math.acos(Math.sqrt(2 / r0));
+    return Math.sqrt(r0 * r0 * r0 / 8) * (etaH + Math.sin(etaH));
+  }
+
+  const canvas = document.getElementById('scene');
+  const gl = canvas.getContext('webgl2', {
+    alpha: false, antialias: false, depth: false, stencil: false,
+    preserveDrawingBuffer: true, powerPreference: 'high-performance'
+  });
+  if (!gl) {
+    document.getElementById('error').style.display = 'grid';
+    window.hole = { deflection, orbit, fall, view: () => 50 };
+    return;
+  }
+
+  const sceneVertexSource = `#version 300 es
+  void main() {
+    vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+  }`;
+
+  const sceneFragmentSource = `#version 300 es
+  precision highp float;
+  out vec4 fragColor;
+  uniform vec2 uResolution;
+  uniform vec3 uCamPos, uCamRight, uCamUp, uCamForward;
+  uniform float uTanHalf, uAspect, uTime, uDisc;
+  uniform int uSteps;
+  uniform sampler2D uSky;
+
+  const float PI = 3.141592653589793;
+  const float BC = 5.196152422706632;
+
+  float hash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+  }
+  float hash13(vec3 p3) {
+    p3 = fract(p3 * 0.1031);
+    p3 += dot(p3, p3.zyx + 31.32);
+    return fract((p3.x + p3.y) * p3.z);
+  }
+  float noise2(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash12(i), hash12(i + vec2(1, 0)), f.x),
+               mix(hash12(i + vec2(0, 1)), hash12(i + vec2(1, 1)), f.x), f.y);
+  }
+  float noise3(vec3 p) {
+    vec3 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = mix(mix(hash13(i), hash13(i + vec3(1, 0, 0)), f.x),
+                  mix(hash13(i + vec3(0, 1, 0)), hash13(i + vec3(1, 1, 0)), f.x), f.y);
+    float b = mix(mix(hash13(i + vec3(0, 0, 1)), hash13(i + vec3(1, 0, 1)), f.x),
+                  mix(hash13(i + vec3(0, 1, 1)), hash13(i + vec3(1, 1, 1)), f.x), f.y);
+    return mix(a, b, f.z);
+  }
+  vec3 skyBackground(vec3 d) {
+    d = normalize(d);
+    float lon = atan(d.z, d.x);
+    float lat = asin(clamp(d.y, -1.0, 1.0));
+    vec2 uv = vec2(lon / (2.0 * PI) + 0.5, 0.5 - lat / PI);
+    return texture(uSky, uv).rgb;
+  }
+
+  vec3 discPalette(float t) {
+    t = clamp(t, 0.0, 1.65);
+    vec3 c = mix(vec3(1.0, 0.10, 0.018), vec3(1.0, 0.43, 0.075), smoothstep(0.0, 0.43, t));
+    c = mix(c, vec3(1.0, 0.84, 0.56), smoothstep(0.34, 0.88, t));
+    c = mix(c, vec3(0.62, 0.79, 1.0), smoothstep(0.90, 1.52, t));
+    return c;
+  }
+
+  // Return premultiplied emission and opacity for one crossing of y = 0.
+  // nActual is the photon direction in the local static frame, opposite to
+  // the backwards ray being traced from the camera.
+  vec4 discSample(vec3 p, vec3 erC, vec3 etC, float phi, float u, float v, float camF) {
+    float r = 1.0 / u;
+    float f = 1.0 - 2.0 / r;
+    float qr = -v / (u * u);
+    float qt = r;
+    vec3 nTrace = normalize((qr / sqrt(f)) * erC + qt * etC);
+    vec3 nActual = -nTrace;
+    vec3 gasDir = normalize(vec3(-p.z, 0.0, p.x));
+    float speed = 1.0 / sqrt(max(r - 2.0, 0.001));
+    vec3 velocity = gasDir * speed;
+    float gamma = 1.0 / sqrt(max(1.0 - speed * speed, 0.001));
+    float shift = sqrt(f / camF) / (gamma * (1.0 - dot(velocity, nActual)));
+    shift = clamp(shift, 0.04, 4.0);
+
+    float angle = atan(p.z, p.x);
+    float spin = angle - pow(r, -1.5) * uTime;
+    vec3 q = vec3(cos(spin) * 6.0, sin(spin) * 6.0, log(r) * 12.0);
+    float detail = 0.52 * noise3(q) + 0.28 * noise3(q * 2.03 + 7.1) + 0.20 * noise3(q * 4.07 + 19.7);
+    float arms = 0.5 + 0.5 * sin(spin * 8.0 - log(r) * 30.0);
+    detail = clamp(0.42 + detail * 0.95 + arms * 0.22, 0.12, 1.65);
+
+    float temperature = pow(6.0 / r, 0.75);
+    float radial = pow(6.0 / r, 2.55);
+    float edge = smoothstep(6.0, 6.35, r) * (1.0 - smoothstep(19.15, 20.0, r));
+    float alpha = clamp(edge * (0.18 + detail * 0.40) * (0.45 + 0.55 * pow(6.0 / r, 1.0)), 0.0, 0.82);
+    float brightness = radial * edge * (0.48 + detail * 1.10) * pow(shift, 3.0) * 0.42;
+    vec3 color = discPalette(temperature * shift) * brightness;
+    return vec4(color * alpha, alpha);
+  }
+
+  vec2 photonDerivative(vec2 s) {
+    return vec2(s.y, 3.0 * s.x * s.x - s.x);
+  }
+
+  void main() {
+    vec2 ndc = gl_FragCoord.xy / uResolution * 2.0 - 1.0;
+    vec3 n = normalize(uCamForward + uCamRight * (ndc.x * uTanHalf * uAspect) +
+                       uCamUp * (ndc.y * uTanHalf));
+    vec3 er = normalize(uCamPos);
+    float R = length(uCamPos);
+    float camF = 1.0 - 2.0 / R;
+    float nr = dot(n, er);
+    vec3 nt = n - nr * er;
+    float s = length(nt);
+
+    // The exactly radial rays need a separate chart because phi is constant.
+    if (s < 0.00001) {
+      if (nr < 0.0) {
+        fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+      } else {
+        vec3 c = skyBackground(er);
+        c = vec3(1.0) - exp(-c * 0.76);
+        fragColor = vec4(pow(max(c, 0.0), vec3(1.0 / 2.2)), 1.0);
+      }
+      return;
+    }
+
+    vec3 et = nt / s;
+    float u = 1.0 / R;
+    float v = -sqrt(camF) * nr / (R * s);
+    float b = R * s / sqrt(camF);
+    bool captured = nr < 0.0 && b <= BC;
+    bool escaped = false;
+    vec3 color = vec3(0.0);
+    float transmittance = 1.0;
+    float phi = 0.0;
+
+    // With the disc off, captured rays are already known to be black.  This
+    // also keeps the shadow completely free of any painted disc or lens mask.
+    if (uDisc < 0.5 && captured) {
+      fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+      return;
+    }
+
+    for (int i = 0; i < 240; i++) {
+      if (i >= uSteps) break;
+      if (u >= 0.5) { captured = true; break; }
+      if (u <= 0.002 && v < 0.0) { escaped = true; break; }
+      float h = u > 0.27 ? 0.025 : 0.040;
+      vec2 state = vec2(u, v);
+      vec2 k1 = photonDerivative(state);
+      vec2 k2 = photonDerivative(state + 0.5 * h * k1);
+      vec2 k3 = photonDerivative(state + 0.5 * h * k2);
+      vec2 k4 = photonDerivative(state + h * k3);
+      vec2 next = state + h * (k1 + 2.0 * k2 + 2.0 * k3 + k4) / 6.0;
+      float un = next.x, vn = next.y;
+      if (un <= 0.0) { escaped = true; break; }
+
+      float phi1 = phi + h;
+      vec3 p0 = (cos(phi) * er + sin(phi) * et) / u;
+      vec3 p1 = (cos(phi1) * er + sin(phi1) * et) / un;
+      float y0 = p0.y, y1 = p1.y;
+      bool crossing = y0 * y1 < 0.0 || (abs(y0) < 0.0000001 && phi > 0.001 && abs(y1) > 0.0000001);
+      if (uDisc > 0.5 && crossing) {
+        float t = y0 / (y0 - y1);
+        t = clamp(t, 0.0, 1.0);
+        float pc = mix(phi, phi1, t);
+        float uc = mix(u, un, t);
+        float vc = mix(v, vn, t);
+        float rc = 1.0 / uc;
+        if (rc >= 6.0 && rc <= 20.0) {
+          vec3 erc = cos(pc) * er + sin(pc) * et;
+          vec3 etc = -sin(pc) * er + cos(pc) * et;
+          vec3 pcPos = rc * erc;
+          vec4 ds = discSample(pcPos, erc, etc, pc, uc, vc, camF);
+          color += transmittance * ds.rgb;
+          transmittance *= 1.0 - ds.a;
+        }
+      }
+      phi = phi1; u = un; v = vn;
+      if (u >= 0.5) { captured = true; break; }
+      if (u <= 0.002 && v < 0.0) { escaped = true; break; }
+    }
+
+    if (!captured) {
+      vec3 skyDirection;
+      if (v < 0.0) {
+        // At large r the remaining angle to the asymptote is atan(u, -v).
+        float phiInf = phi + atan(u, -v);
+        skyDirection = cos(phiInf) * er + sin(phiInf) * et;
+      } else {
+        vec3 p = (cos(phi) * er + sin(phi) * et) / max(u, 0.0001);
+        skyDirection = normalize(p);
+      }
+      color += transmittance * skyBackground(normalize(skyDirection));
+    }
+    color *= 0.76;
+    color = vec3(1.0) - exp(-max(color, 0.0));
+    color = pow(max(color, 0.0), vec3(1.0 / 2.2));
+    fragColor = vec4(color, 1.0);
+  }`;
+
+  const overlayVertexSource = `#version 300 es
+  in vec2 aClip;
+  in vec4 aColor;
+  uniform float uPointSize;
+  out vec4 vColor;
+  void main() {
+    gl_Position = vec4(aClip, 0.0, 1.0);
+    gl_PointSize = uPointSize;
+    vColor = aColor;
+  }`;
+  const overlayFragmentSource = `#version 300 es
+  precision highp float;
+  in vec4 vColor;
+  uniform float uPointMode;
+  out vec4 outColor;
+  void main() {
+    float alpha = vColor.a;
+    vec3 color = vColor.rgb;
+    if (uPointMode > 0.5) {
+      vec2 q = gl_PointCoord * 2.0 - 1.0;
+      float d2 = dot(q, q);
+      float halo = exp(-d2 * 5.0) * (1.0 - smoothstep(0.15, 1.0, sqrt(d2)));
+      float core = exp(-d2 * 35.0);
+      alpha *= halo * 0.65 + core * 0.85;
+      color = mix(color, vec3(1.0), core * 0.45);
+    }
+    outColor = vec4(color * alpha, alpha);
+  }`;
+
+  function compileShader(type, source) {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+      throw new Error(gl.getShaderInfoLog(shader) || 'Shader compilation failed');
+    }
+    return shader;
+  }
+  function makeProgram(vertexSource, fragmentSource) {
+    const program = gl.createProgram();
+    gl.attachShader(program, compileShader(gl.VERTEX_SHADER, vertexSource));
+    gl.attachShader(program, compileShader(gl.FRAGMENT_SHADER, fragmentSource));
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      throw new Error(gl.getProgramInfoLog(program) || 'Program link failed');
+    }
+    return program;
+  }
+
+  let sceneProgram, overlayProgram;
+  try {
+    sceneProgram = makeProgram(sceneVertexSource, sceneFragmentSource);
+    overlayProgram = makeProgram(overlayVertexSource, overlayFragmentSource);
+  } catch (error) {
+    console.error(error);
+    document.getElementById('error').style.display = 'grid';
+    document.getElementById('error').textContent = 'WebGL2 could not initialize: ' + error.message;
+    return;
+  }
+  const sceneVAO = gl.createVertexArray();
+  const overlayVAO = gl.createVertexArray();
+  const lineBuffer = gl.createBuffer();
+  const pointBuffer = gl.createBuffer();
+  const sceneUniforms = {};
+  for (const name of ['uResolution', 'uCamPos', 'uCamRight', 'uCamUp', 'uCamForward', 'uTanHalf', 'uAspect', 'uTime', 'uDisc', 'uSteps', 'uSky']) {
+    sceneUniforms[name] = gl.getUniformLocation(sceneProgram, name);
+  }
+  const overlayClipLocation = gl.getAttribLocation(overlayProgram, 'aClip');
+  const overlayColorLocation = gl.getAttribLocation(overlayProgram, 'aColor');
+  const overlayPointSize = gl.getUniformLocation(overlayProgram, 'uPointSize');
+  const overlayPointMode = gl.getUniformLocation(overlayProgram, 'uPointMode');
+
+  // Small vector helpers are used for the CPU-side path grid and probe overlay.
+  const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const mul = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const length = a => Math.sqrt(dot(a, a));
+  const normalize = a => { const l = length(a) || 1; return mul(a, 1 / l); };
+
+  // A deterministic, code-generated equirectangular sky.  Mipmaps are important:
+  // they keep point stars from becoming aliased scratches near an Einstein ring.
+  function createSkyTexture() {
+    const W = 1536, H = 768;
+    const pixels = new Uint8Array(W * H * 4);
+    function hash(x, y, z) {
+      let h = Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(z | 0, 1440662683);
+      h = Math.imul(h ^ (h >>> 13), 1274126177);
+      return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+    }
+    function noise(x, y, z) {
+      const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
+      let fx = x - ix, fy = y - iy, fz = z - iz;
+      fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy); fz = fz * fz * (3 - 2 * fz);
+      const lerp = (a, b, t) => a + (b - a) * t;
+      const a = lerp(lerp(lerp(hash(ix, iy, iz), hash(ix + 1, iy, iz), fx),
+                          lerp(hash(ix, iy + 1, iz), hash(ix + 1, iy + 1, iz), fx), fy),
+                     lerp(lerp(hash(ix, iy, iz + 1), hash(ix + 1, iy, iz + 1), fx),
+                          lerp(hash(ix, iy + 1, iz + 1), hash(ix + 1, iy + 1, iz + 1), fx), fy), fz);
+      return a;
+    }
+    const normal = normalize([0.25, 0.92, -0.30]);
+    for (let y = 0; y < H; y++) {
+      const lat = (0.5 - (y + 0.5) / H) * PI;
+      const cl = Math.cos(lat), sl = Math.sin(lat);
+      for (let x = 0; x < W; x++) {
+        const lon = (x + 0.5) / W * TAU - PI;
+        const d = [cl * Math.cos(lon), sl, cl * Math.sin(lon)];
+        const n1 = noise(d[0] * 3.2 + 4.1, d[1] * 3.2 + 1.7, d[2] * 3.2 - 2.2);
+        const n2 = noise(d[0] * 8.0 - 2.3, d[1] * 8.0 + 5.1, d[2] * 8.0 + 1.4);
+        const dust = noise(d[0] * 13.0 + 8.0, d[1] * 13.0 + 8.0, d[2] * 13.0 + 8.0);
+        const band = Math.exp(-Math.pow(dot(d, normal) * 4.5, 2));
+        const dustMask = 1 - 0.55 * band * clamp((dust - 0.45) / 0.30, 0, 1);
+        const r = (0.0010 + 0.006 * n1 + 0.018 * n2 * n2 + band * (0.018 * (0.4 + n1) + 0.025 * n2)) * dustMask * 0.72;
+        const g = (0.0012 + 0.008 * n1 + 0.006 * n2 * n2 + band * (0.026 * (0.4 + n1) + 0.012 * n2)) * dustMask * 0.72;
+        const b = (0.0020 + 0.020 * n1 + 0.030 * n2 * n2 + band * (0.045 * (0.4 + n1) + 0.035 * n2)) * dustMask * 0.72;
+        const i = (y * W + x) * 4;
+        pixels[i] = Math.round(clamp(r, 0, 1) * 255);
+        pixels[i + 1] = Math.round(clamp(g, 0, 1) * 255);
+        pixels[i + 2] = Math.round(clamp(b, 0, 1) * 255);
+        pixels[i + 3] = 255;
+      }
+    }
+    let randomState = 0x51a7c3d9;
+    function random() {
+      randomState |= 0; randomState = randomState + 0x6D2B79F5 | 0;
+      let t = randomState; t = Math.imul(t ^ t >>> 15, t | 1);
+      t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    }
+    function addStar(lon, lat, sigma, magnitude, temperature) {
+      const sx = (lon + PI) / TAU * W, sy = (0.5 - lat / PI) * H;
+      const reach = Math.ceil(sigma * 3.2);
+      const baseX = Math.round(sx), baseY = Math.round(sy);
+      const cr = temperature < 0.22 ? 0.55 : temperature > 0.82 ? 1.0 : 0.92;
+      const cg = temperature < 0.22 ? 0.72 : temperature > 0.82 ? 0.67 : 0.86;
+      const cb = temperature < 0.22 ? 1.0 : temperature > 0.82 ? 0.38 : 0.72;
+      for (let yy = -reach; yy <= reach; yy++) {
+        const py = baseY + yy;
+        if (py < 0 || py >= H) continue;
+        for (let xx = -reach; xx <= reach; xx++) {
+          const px = ((baseX + xx) % W + W) % W;
+          const dx = baseX + xx - sx, dy = py - sy;
+          const amount = magnitude * Math.exp(-(dx * dx + dy * dy) / (2 * sigma * sigma));
+          const i = (py * W + px) * 4;
+          pixels[i] = Math.min(255, pixels[i] + Math.round(amount * cr * 255));
+          pixels[i + 1] = Math.min(255, pixels[i + 1] + Math.round(amount * cg * 255));
+          pixels[i + 2] = Math.min(255, pixels[i + 2] + Math.round(amount * cb * 255));
+        }
+      }
+    }
+    for (let i = 0; i < 3200; i++) {
+      const z = random() * 2 - 1, lon = random() * TAU - PI, lat = Math.asin(z);
+      addStar(lon, lat, 0.12 + random() * 0.16, 0.08 + Math.pow(random(), 3) * 1.35, random());
+    }
+    for (let i = 0; i < 60; i++) {
+      const z = random() * 2 - 1, lon = random() * TAU - PI, lat = Math.asin(z);
+      addStar(lon, lat, 0.28 + random() * 0.22, 1.2 + random() * 1.3, random());
+    }
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    return texture;
+  }
+  const skyTexture = createSkyTexture();
+
+  const camera = { r: 36, elevation: 10 * DEG, azimuth: 0.12, fov: 50 * DEG };
+  let discVisible = true;
+  let gridVisible = false;
+  let simTime = 0;
+  let lastInput = performance.now();
+  let driftSuppressed = false;
+  let manualFrame = false;
+  let dragging = false;
+  let dragX = 0, dragY = 0;
+  let baseWidth = Math.max(1, window.innerWidth || 1280);
+  let baseHeight = Math.max(1, window.innerHeight || 720);
+  let renderScale = 0.68;
+  let lastBufferScale = -1;
+  let fpsSmooth = 60;
+  let slowFrame = 0;
+  let frameCounter = 0;
+
+  function fovForRadius(r) {
+    const f = Math.max(0.0001, 1 - 2 / r);
+    const sinAlpha = clamp(BC * Math.sqrt(f) / r, 0, 1);
+    const alpha = Math.asin(sinAlpha);
+    // Close static observers have a very large capture cone.  Widen the
+    // perspective just enough to keep its rim usable, while returning the
+    // actual vertical FOV to the test hook.
+    const needed = 2 * Math.atan(Math.tan(alpha) / 0.82);
+    return clamp(Math.max(50 * DEG, needed), 50 * DEG, 125 * DEG);
+  }
+  camera.fov = fovForRadius(camera.r);
+
+  function cameraBasis() {
+    const ce = Math.cos(camera.elevation), se = Math.sin(camera.elevation);
+    const sa = Math.sin(camera.azimuth), ca = Math.cos(camera.azimuth);
+    const pos = [camera.r * ce * sa, camera.r * se, camera.r * ce * ca];
+    const er = mul(pos, 1 / camera.r);
+    const forward = mul(er, -1);
+    const right = [ca, 0, -sa];
+    const up = normalize(cross(right, forward));
+    return { pos, er, forward, right, up };
+  }
+
+  function markInput() {
+    lastInput = performance.now();
+    driftSuppressed = false;
+    manualFrame = false;
+  }
+
+  const probe = {
+    active: false, crossed: false, tau: 0, far: 0, eta: 0, r: 12,
+    r0: 12, direction: [0, 0, 1], shift: 1
+  };
+  const probeTauElement = document.getElementById('probe-tau');
+  const probeFarElement = document.getElementById('probe-far');
+  const probeStatusElement = document.getElementById('probe-status');
+  const probePanel = document.getElementById('probe-panel');
+
+  function probeParameters(r0) {
+    const a = Math.sqrt(r0 * r0 * r0 / 8);
+    const energy = Math.sqrt(1 - 2 / r0);
+    const qh = 4 / r0;
+    const etaH = Math.acos(qh - 1);
+    return { a, energy, qh, etaH, tauH: a * (etaH + Math.sin(etaH)) };
+  }
+  function probeTauAtEta(eta, p) { return p.a * (eta + Math.sin(eta)); }
+  function probeFarAtEta(eta, p) {
+    if (eta >= p.etaH) return Infinity;
+    const k = Math.sqrt(p.qh * (2 - p.qh));
+    const z = Math.tan(eta * 0.5) * Math.sqrt(p.qh / (2 - p.qh));
+    if (z >= 1) return Infinity;
+    return p.energy * p.a * ((1 + p.qh) * eta + Math.sin(eta) +
+      2 * p.qh * p.qh / k * Math.atanh(z));
+  }
+  function etaForProbeTau(tau, p) {
+    let lo = 0, hi = p.etaH;
+    for (let i = 0; i < 42; i++) {
+      const mid = (lo + hi) * 0.5;
+      if (probeTauAtEta(mid, p) < tau) lo = mid;
+      else hi = mid;
+    }
+    return (lo + hi) * 0.5;
+  }
+  function dropProbe() {
+    const basis = cameraBasis();
+    // Put the probe on the camera-facing side and above the bright disc, so
+    // the falling light is easy to follow without hiding the shadow itself.
+    probe.direction = normalize(add(mul(basis.er, 0.72), add(mul(basis.right, 0.22), mul(basis.up, 0.66))));
+    probe.active = true;
+    probe.crossed = false;
+    probe.tau = 0;
+    probe.far = 0;
+    probe.eta = 0;
+    probe.r = 12;
+    probe.shift = Math.sqrt(1 - 2 / 12);
+    probePanel.classList.add('visible');
+    updateProbePanel();
+  }
+  function updateProbe(dt) {
+    if (!probe.active) return;
+    const p = probeParameters(probe.r0);
+    if (!probe.crossed) {
+      probe.tau = Math.min(p.tauH, probe.tau + dt * 4.0);
+      if (probe.tau >= p.tauH - 1e-10) {
+        probe.tau = p.tauH;
+        probe.crossed = true;
+        probe.far = Infinity;
+        probe.eta = p.etaH;
+        probe.r = 2;
+        probe.shift = 0;
+      } else {
+        probe.eta = etaForProbeTau(probe.tau, p);
+        probe.r = probe.r0 * Math.cos(probe.eta * 0.5) ** 2;
+        probe.far = probeFarAtEta(probe.eta, p);
+        const f = Math.max(0, 1 - 2 / probe.r);
+        const radialSpeed = -Math.sqrt(Math.max(0, p.energy * p.energy - f));
+        // Outward radial photon emitted by the infalling probe, observed at
+        // infinity: nu_inf/nu_emitted = f/(e - u^r).
+        probe.shift = f / Math.max(1e-8, p.energy - radialSpeed);
+      }
+    }
+    updateProbePanel();
+  }
+  function formatClock(value) {
+    if (!Number.isFinite(value)) return '∞';
+    if (value >= 10000) return value.toExponential(2) + ' M';
+    return value.toFixed(2) + ' M';
+  }
+  function updateProbePanel() {
+    if (!probe.active) return;
+    probeTauElement.textContent = formatClock(probe.tau) + (probe.crossed ? ' · fixed' : '');
+    probeFarElement.textContent = formatClock(probe.far);
+    probeStatusElement.textContent = probe.crossed ? 'horizon crossing · far time is infinite' : 'infalling · far clock diverging';
+  }
+
+  function coordinateToLocalDirection(position, direction) {
+    const r = length(position), er = mul(position, 1 / r), f = 1 - 2 / r;
+    const qr = dot(direction, er), qt = sub(direction, mul(er, qr));
+    const d = Math.sqrt(qr * qr / f + dot(qt, qt));
+    return add(mul(er, qr / (Math.sqrt(f) * d)), mul(qt, 1 / d));
+  }
+
+  function traceGridRay(start, direction) {
+    const r0 = length(start), er = mul(start, 1 / r0), f = 1 - 2 / r0;
+    const n = coordinateToLocalDirection(start, direction);
+    const nr = dot(n, er), nt = sub(n, mul(er, nr)), s = length(nt);
+    if (s < 1e-6) {
+      return { points: nr < 0 ? [start, mul(er, 2)] : [start, mul(start, 2)], captured: nr < 0 };
+    }
+    const et = mul(nt, 1 / s);
+    let u = 1 / r0, v = -Math.sqrt(f) * nr / (r0 * s), phi = 0;
+    let captured = nr < 0 && r0 * s / Math.sqrt(f) <= BC;
+    const points = [start];
+    for (let i = 0; i < 300; i++) {
+      if (u >= 0.5) { captured = true; break; }
+      if (u <= 0.004 && v < 0) break;
+      const h = u > 0.27 ? 0.025 : 0.04;
+      const d1 = [v, 3 * u * u - u];
+      const u2 = u + h * d1[0] * 0.5, v2 = v + h * d1[1] * 0.5;
+      const d2 = [v2, 3 * u2 * u2 - u2];
+      const u3 = u + h * d2[0] * 0.5, v3 = v + h * d2[1] * 0.5;
+      const d3 = [v3, 3 * u3 * u3 - u3];
+      const u4 = u + h * d3[0], v4 = v + h * d3[1];
+      const d4 = [v4, 3 * u4 * u4 - u4];
+      const un = u + h * (d1[0] + 2 * d2[0] + 2 * d3[0] + d4[0]) / 6;
+      const vn = v + h * (d1[1] + 2 * d2[1] + 2 * d3[1] + d4[1]) / 6;
+      if (un <= 0) break;
+      phi += h; u = un; v = vn;
+      points.push(mul(add(mul(er, Math.cos(phi)), mul(et, Math.sin(phi))), 1 / u));
+      if (u >= 0.5) { captured = true; break; }
+      if (u <= 0.004 && v < 0) break;
+    }
+    return { points, captured };
+  }
+
+  function projectWorld(point) {
+    const basis = cameraBasis();
+    const w = sub(point, basis.pos);
+    const qr = dot(w, basis.er), qt = sub(w, mul(basis.er, qr));
+    const f = 1 - 2 / camera.r;
+    const d = Math.sqrt(qr * qr / f + dot(qt, qt));
+    if (d < 1e-8) return null;
+    const nr = qr / (Math.sqrt(f) * d), nt = mul(qt, 1 / d);
+    const n = add(mul(basis.er, nr), nt);
+    const nf = dot(n, basis.forward);
+    if (nf <= 0.015) return null;
+    const tanHalf = Math.tan(camera.fov * 0.5), aspect = baseWidth / baseHeight;
+    return [dot(n, basis.right) / (nf * tanHalf * aspect), dot(n, basis.up) / (nf * tanHalf)];
+  }
+
+  function pushLineSegment(array, a, b, colorA, colorB) {
+    if (!a || !b) return;
+    if (Math.abs(a[0]) > 30 || Math.abs(a[1]) > 30 || Math.abs(b[0]) > 30 || Math.abs(b[1]) > 30) return;
+    array.push(a[0], a[1], colorA[0], colorA[1], colorA[2], colorA[3]);
+    array.push(b[0], b[1], colorB[0], colorB[1], colorB[2], colorB[3]);
+  }
+
+  function gridLineData() {
+    const basis = cameraBasis();
+    const data = [];
+    const escapeColor = [0.24, 0.82, 1.0, 0.32];
+    const captureColor = [1.0, 0.25, 0.16, 0.42];
+    for (let i = 0; i < 21; i++) {
+      const impact = i - 10;
+      // Use a plane through the hole facing the camera.  A plane containing
+      // the view direction would project every ray onto one screen line.
+      const start = add(mul(basis.right, -32), mul(basis.up, impact));
+      const ray = traceGridRay(start, basis.right);
+      const color = ray.captured ? captureColor : escapeColor;
+      let previous = null;
+      for (const point of ray.points) {
+        const projected = projectWorld(point);
+        if (previous && projected) {
+          pushLineSegment(data, previous, projected, color, color);
+        }
+        previous = projected;
+      }
+    }
+    return data;
+  }
+
+  function edgeOnDiscData() {
+    if (!discVisible || Math.abs(camera.elevation) > 1e-7) return [];
+    const alpha = Math.asin(clamp(BC * Math.sqrt(Math.max(0, 1 - 2 / camera.r)) / camera.r, 0, 1));
+    const rim = Math.tan(alpha) / (Math.tan(camera.fov * 0.5) * (baseWidth / baseHeight));
+    if (rim >= 0.98) return [];
+    const color = [1.0, 0.48, 0.16, 0.32];
+    const data = [];
+    pushLineSegment(data, [-1, 0], [-rim, 0], color, color);
+    pushLineSegment(data, [rim, 0], [1, 0], color, color);
+    return data;
+  }
+
+  function probeOverlayData() {
+    const lines = [], point = [];
+    if (!probe.active || probe.crossed || probe.shift <= 0) return { lines, point, size: 0 };
+    const position = mul(probe.direction, probe.r);
+    const basis = cameraBasis();
+    // Keep the probe hidden when it is on the far side of the hole.
+    if (dot(position, basis.er) < -0.15) return { lines, point, size: 0 };
+    const projected = projectWorld(position);
+    if (!projected) return { lines, point, size: 0 };
+    const brightness = clamp(Math.pow(probe.shift, 1.8) * 1.5, 0, 1);
+    const color = [1.0, 0.18 + 0.67 * Math.sqrt(probe.shift), 0.055 + 0.55 * probe.shift, brightness];
+    let previous = null;
+    for (let j = 24; j >= 0; j--) {
+      const eta = Math.max(0, probe.eta - j * 0.022);
+      const r = probe.r0 * Math.cos(eta * 0.5) ** 2;
+      const projectedTrail = projectWorld(mul(probe.direction, r));
+      const fade = (1 - j / 25) * brightness * 0.32;
+      const trailColor = [1.0, 0.12 + 0.35 * probe.shift, 0.025, fade];
+      if (previous && projectedTrail) pushLineSegment(lines, previous, projectedTrail, trailColor, trailColor);
+      previous = projectedTrail;
+    }
+    point.push(projected[0], projected[1], color[0], color[1], color[2], color[3]);
+    const distance = length(sub(position, basis.pos));
+    const size = clamp(28 * (20 / Math.max(4, distance)) * (0.35 + 0.65 * probe.shift), 5, 36);
+    return { lines, point, size };
+  }
+
+  function uploadOverlay(data, buffer, locationClip, locationColor) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(locationClip);
+    gl.vertexAttribPointer(locationClip, 2, gl.FLOAT, false, 24, 0);
+    gl.enableVertexAttribArray(locationColor);
+    gl.vertexAttribPointer(locationColor, 4, gl.FLOAT, false, 24, 8);
+  }
+
+  function drawOverlay() {
+    const edgeOn = discVisible && Math.abs(camera.elevation) < 1e-7;
+    if (!gridVisible && !probe.active && !edgeOn) return;
+    gl.useProgram(overlayProgram);
+    gl.bindVertexArray(overlayVAO);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.disable(gl.DEPTH_TEST);
+    const probeData = probeOverlayData();
+    const lines = gridVisible ? gridLineData() : [];
+    if (edgeOn) lines.push(...edgeOnDiscData());
+    if (probeData.lines.length) lines.push(...probeData.lines);
+    if (lines.length) {
+      uploadOverlay(lines, lineBuffer, overlayClipLocation, overlayColorLocation);
+      gl.uniform1f(overlayPointMode, 0);
+      gl.drawArrays(gl.LINES, 0, lines.length / 6);
+    }
+    if (probeData.point.length && probeData.size > 0) {
+      uploadOverlay(probeData.point, pointBuffer, overlayClipLocation, overlayColorLocation);
+      gl.uniform1f(overlayPointMode, 1);
+      gl.uniform1f(overlayPointSize, probeData.size);
+      gl.drawArrays(gl.POINTS, 0, 1);
+    }
+    gl.bindVertexArray(null);
+    gl.disable(gl.BLEND);
+  }
+
+  function setRenderSize(scale, full = false) {
+    const effective = full ? 1 : scale;
+    const w = Math.max(1, Math.round(baseWidth * effective));
+    const h = Math.max(1, Math.round(baseHeight * effective));
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w; canvas.height = h;
+    }
+    gl.viewport(0, 0, w, h);
+    lastBufferScale = effective;
+  }
+
+  function renderScene(scale = renderScale, full = false) {
+    setRenderSize(scale, full);
+    const basis = cameraBasis();
+    gl.useProgram(sceneProgram);
+    gl.bindVertexArray(sceneVAO);
+    gl.disable(gl.BLEND);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, skyTexture);
+    gl.uniform1i(sceneUniforms.uSky, 0);
+    gl.uniform2f(sceneUniforms.uResolution, canvas.width, canvas.height);
+    gl.uniform3fv(sceneUniforms.uCamPos, basis.pos);
+    gl.uniform3fv(sceneUniforms.uCamRight, basis.right);
+    gl.uniform3fv(sceneUniforms.uCamUp, basis.up);
+    gl.uniform3fv(sceneUniforms.uCamForward, basis.forward);
+    gl.uniform1f(sceneUniforms.uTanHalf, Math.tan(camera.fov * 0.5));
+    gl.uniform1f(sceneUniforms.uAspect, canvas.width / canvas.height);
+    gl.uniform1f(sceneUniforms.uTime, simTime);
+    gl.uniform1f(sceneUniforms.uDisc, discVisible ? 1 : 0);
+    gl.uniform1i(sceneUniforms.uSteps, full || scale >= 0.8 ? 240 : scale >= 0.5 ? 180 : 100);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    drawOverlay();
+  }
+
+  function updateHud() {
+    document.getElementById('distance').textContent = camera.r.toFixed(1) + ' M';
+    document.getElementById('fps').textContent = Math.round(fpsSmooth) + ' fps';
+    document.getElementById('fov').textContent = (camera.fov / DEG).toFixed(1) + '°';
+    document.getElementById('mode').textContent = (discVisible ? 'DISC ON' : 'DISC OFF') +
+      (gridVisible ? ' · LIGHT PATHS' : '') + ' · G = c = 1';
+  }
+
+  function view(options = {}) {
+    if (options.r !== undefined && Number.isFinite(Number(options.r))) camera.r = clamp(Number(options.r), 5, 60);
+    if (options.elevation !== undefined && Number.isFinite(Number(options.elevation))) camera.elevation = clamp(Number(options.elevation), -89, 89) * DEG;
+    camera.azimuth = 0;
+    camera.fov = fovForRadius(camera.r);
+    discVisible = options.disc === undefined ? discVisible : !!options.disc;
+    driftSuppressed = true;
+    manualFrame = true;
+    baseWidth = Math.max(1, window.innerWidth || 1280);
+    baseHeight = Math.max(1, window.innerHeight || 720);
+    renderScene(1, true);
+    updateHud();
+    gl.finish();
+    return camera.fov / DEG;
+  }
+
+  window.hole = { deflection, orbit, fall, view };
+
+  canvas.addEventListener('pointerdown', event => {
+    dragging = true;
+    dragX = event.clientX; dragY = event.clientY;
+    canvas.classList.add('dragging');
+    canvas.setPointerCapture(event.pointerId);
+    markInput();
+  });
+  canvas.addEventListener('pointermove', event => {
+    if (!dragging) return;
+    const dx = event.clientX - dragX, dy = event.clientY - dragY;
+    dragX = event.clientX; dragY = event.clientY;
+    camera.azimuth -= dx * 0.005;
+    camera.elevation = clamp(camera.elevation - dy * 0.005, -89 * DEG, 89 * DEG);
+    camera.fov = fovForRadius(camera.r);
+    markInput();
+  });
+  function endDrag(event) {
+    dragging = false;
+    canvas.classList.remove('dragging');
+    if (event && canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+  }
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', endDrag);
+  canvas.addEventListener('wheel', event => {
+    event.preventDefault();
+    const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? baseHeight : 1);
+    camera.r = clamp(camera.r * Math.exp(delta * 0.001), 5, 60);
+    camera.fov = fovForRadius(camera.r);
+    markInput();
+  }, { passive: false });
+  canvas.addEventListener('contextmenu', event => event.preventDefault());
+  window.addEventListener('keydown', event => {
+    const key = event.key.toLowerCase();
+    if (key === 'd' && !event.repeat) { discVisible = !discVisible; markInput(); }
+    else if (key === 'g' && !event.repeat) { gridVisible = !gridVisible; markInput(); }
+    else if (key === 'p' && !event.repeat) { dropProbe(); markInput(); }
+    else return;
+    event.preventDefault();
+    updateHud();
+  });
+  window.addEventListener('resize', () => {
+    baseWidth = Math.max(1, window.innerWidth || 1280);
+    baseHeight = Math.max(1, window.innerHeight || 720);
+    lastBufferScale = -1;
+    if (manualFrame) renderScene(1, true);
+  });
+
+  let previousNow = performance.now();
+  function animate(now) {
+    const frameNow = performance.now();
+    const rawDt = Math.max(0, (frameNow - previousNow) / 1000);
+    const realDt = clamp(rawDt, 0, 0.25);
+    previousNow = frameNow;
+    if (!manualFrame) {
+      if (!dragging && !driftSuppressed && now - lastInput > 5000) {
+        camera.azimuth += realDt * 0.035;
+        camera.elevation = clamp(camera.elevation + Math.sin(now * 0.00015) * realDt * 0.008, -89 * DEG, 89 * DEG);
+      }
+      simTime += realDt * 4.0;
+      updateProbe(realDt);
+      if (rawDt > 0) {
+        slowFrame = Math.max(rawDt, slowFrame * 0.90);
+        fpsSmooth = fpsSmooth * 0.70 + (1 / Math.max(0.001, slowFrame)) * 0.30;
+      }
+      renderScene(renderScale);
+      updateHud();
+      frameCounter++;
+      // Adapt the drawing buffer, not the CSS size.  Movement caps the scale;
+      // a quiet camera can gradually return to full resolution.
+      if (frameCounter % 4 === 0) {
+        const averageMs = 1000 / Math.max(1, fpsSmooth);
+        let next = renderScale;
+        if (averageMs > 45) next = Math.max(0.16, renderScale * 0.65);
+        else if (averageMs > 33) next = Math.max(0.16, renderScale - 0.08);
+        else if (averageMs < 23 && slowFrame < 0.04 && renderScale < 1) next += 0.01;
+        if (dragging) next = Math.min(next, 0.62);
+        next = clamp(next, 0.16, 1);
+        if (Math.abs(next - renderScale) > 0.001) {
+          renderScale = next;
+          lastBufferScale = -1;
+        }
+      }
+      if (lastBufferScale !== renderScale) setRenderSize(renderScale);
+    }
+    requestAnimationFrame(animate);
+  }
+
+  renderScene(renderScale);
+  gl.finish();
+  updateHud();
+  requestAnimationFrame(animate);
+})();
+</script>
+</body>
+</html>

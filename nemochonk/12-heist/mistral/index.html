@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Heist — Eight Locks</title>
+<style>
+  :root { color-scheme: dark; --gold:#e8bd68; --cyan:#71e6ef; --ink:#07111f; --muted:#8293a8; }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; background:radial-gradient(circle at 50% 0,#182b42 0,#080f1b 48%,#03070d 100%); color:#e8eef5; font-family:Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  button { font:inherit; }
+  #app { max-width:1280px; margin:0 auto; padding:24px; }
+  header { display:flex; align-items:end; justify-content:space-between; gap:20px; margin-bottom:18px; }
+  h1 { margin:0; font-size:clamp(25px,4vw,46px); letter-spacing:.16em; font-weight:800; color:var(--gold); text-shadow:0 0 28px #e8bd6830; }
+  .subtitle { color:var(--muted); font-size:12px; letter-spacing:.22em; margin-top:7px; }
+  #status { color:var(--cyan); font:12px ui-monospace, SFMono-Regular, Consolas, monospace; text-align:right; max-width:340px; }
+  .layout { display:grid; grid-template-columns:minmax(0,1fr) 230px; gap:18px; align-items:start; }
+  #stage { position:relative; overflow:hidden; border:1px solid #b58b4560; border-radius:18px; background:#06101c; box-shadow:0 20px 70px #0008, inset 0 0 70px #0005; }
+  canvas { display:block; width:100%; height:auto; aspect-ratio:16/9; }
+  #chapter { position:absolute; left:18px; top:15px; color:#d5e5ef; font:11px ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing:.15em; pointer-events:none; }
+  #lockList { display:grid; gap:8px; }
+  .lock-item { display:flex; align-items:center; gap:10px; padding:11px 12px; border:1px solid #33465a; border-radius:10px; background:#0b1725aa; color:#7f91a5; font:11px ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing:.08em; transition:.25s; }
+  .lock-item .num { display:grid; place-items:center; width:23px; height:23px; border:1px solid currentColor; border-radius:50%; font-size:10px; }
+  .lock-item.active { color:var(--cyan); border-color:#71e6ef99; background:#12303a; box-shadow:0 0 20px #71e6ef18; }
+  .lock-item.open { color:var(--gold); border-color:#e8bd6866; }
+  .lock-item.open .num { background:#e8bd6822; }
+  .controls { display:flex; flex-wrap:wrap; gap:9px; margin-top:18px; align-items:center; }
+  .controls button { cursor:pointer; border:1px solid #50667b; border-radius:8px; padding:10px 15px; color:#dce8f1; background:linear-gradient(#1a2c40,#0d1928); letter-spacing:.06em; font-size:12px; }
+  .controls button:hover { border-color:var(--gold); color:var(--gold); }
+  .controls button:focus-visible { outline:2px solid var(--cyan); outline-offset:2px; }
+  #play { color:#07111f; background:linear-gradient(#f2d58e,#c99642); border-color:#f2d58e; font-weight:800; }
+  #mute { margin-left:auto; }
+  #progressTrack { height:4px; margin-top:15px; overflow:hidden; border-radius:4px; background:#1b2a3b; }
+  #progress { height:100%; width:0; background:linear-gradient(90deg,var(--cyan),var(--gold)); transition:width .1s linear; }
+  .hint { color:#62778d; font-size:11px; margin-top:12px; line-height:1.5; }
+  @media (max-width:850px) { #app{padding:14px}.layout{grid-template-columns:1fr}#lockList{grid-template-columns:repeat(4,1fr)}.lock-item{padding:8px;font-size:9px}.lock-item .num{width:18px;height:18px}#status{display:none}#mute{margin-left:0} }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div><h1>THE HEIST</h1><div class="subtitle">EIGHT LOCKS · ONE VAULT · NO SECOND CHANCES</div></div>
+    <div id="status">VAULT SEALED</div>
+  </header>
+  <div class="layout">
+    <section id="stage">
+      <canvas id="scene" width="960" height="540"></canvas>
+      <div id="chapter">PROLOGUE</div>
+    </section>
+    <aside id="lockList" aria-label="Lock progress"></aside>
+  </div>
+  <div class="controls">
+    <button id="play" type="button">Play</button>
+    <button id="pause" type="button">Pause</button>
+    <button id="skip" type="button">Skip to the next lock</button>
+    <button id="restart" type="button">Restart</button>
+    <button id="mute" type="button" aria-pressed="false">Mute</button>
+  </div>
+  <div id="progressTrack"><div id="progress"></div></div>
+  <div class="hint">Play starts the film and its sound on your click. Pause holds the action; Skip advances immediately; Restart begins again.</div>
+</div>
+<script src="crack.js"></script>
+<script>
+(function () {
+  "use strict";
+  const LOCKS = [
+    {type:"keypad",seen:[4739,5785,7439,4124,789,1751,3501,1501,2362,1378]},
+    {type:"cipher",text:"SSPW SS MB ZVP FRCNN GH YRUB LQJ PCLTU EKK ZLGJSC. GU BZW CSLU ZVP UKR NRGH, LQJ DWHGGP GU BZW HFTQM MZXX PCRZVPU."},
+    {type:"dials",n:4,grid:[[1,4,3,0],[1,0,3,2],[3,0,1,0],[2,1,1,0]]},
+    {type:"picture",rows:[[6],[6],[5],[3],[2,3],[1,3],[2],[]],cols:[[6],[5],[4],[3],[3],[2,3],[3],[2]]},
+    {type:"lasers",grid:["**....","...#..","......",".##...","*.....","......"],mirrors:3},
+    {type:"guards",grid:["#########","#S......#","#..#....#","##......#","##.#.####","#..#....#","#.......#","#.#....E#","#########"],guards:[{path:[[5,4],[5,5],[5,6],[5,7],[5,6],[5,5]]},{path:[[3,4],[4,4],[5,4],[6,4],[7,4],[6,4],[5,4],[4,4]]}]},
+    {type:"crates",grid:["#######","#   # #","# .   #","#  $$ #","#  .@ #","#   # #","#######"]},
+    {type:"loot",weight:158,volume:114,items:[{w:30,v:12,gold:156},{w:31,v:36,gold:235},{w:43,v:17,gold:198},{w:25,v:63,gold:361},{w:50,v:21,gold:231},{w:60,v:37,gold:362},{w:30,v:31,gold:234},{w:47,v:10,gold:226}]}
+  ];
+  const NAMES = ["KEYPAD","CIPHER","DIALS","PICTURE","LASERS","GUARDS","CRATES","LOOT"];
+  const LOCK_SECONDS = 8, INTRO_SECONDS = 2, FINALE_SECONDS = 8;
+  const canvas = document.getElementById("scene"), ctx = canvas.getContext("2d");
+  const chapter = document.getElementById("chapter"), status = document.getElementById("status");
+  const progress = document.getElementById("progress"), playButton = document.getElementById("play");
+  const list = document.getElementById("lockList");
+  let phase = "intro", current = 0, phaseTime = 0, answer = null, playing = false, raf = 0, last = 0;
+  let audio = null, master = null, muted = false, soundStep = 0;
+
+  for (let i = 0; i < 8; i++) {
+    const item = document.createElement("div");
+    item.className = "lock-item"; item.id = "lock-" + i;
+    item.innerHTML = '<span class="num">' + (i + 1) + '</span><span>' + NAMES[i] + '</span>';
+    list.appendChild(item);
+  }
+
+  function clamp(x, a, b) { return Math.max(a, Math.min(b, x)); }
+  function ease(x) { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+  function rr(x, y, w, h, r) {
+    ctx.beginPath(); ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r); ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath();
+  }
+  function label(str, x, y, size, color, align, font) {
+    ctx.fillStyle = color || "#dce8f1"; ctx.textAlign = align || "left"; ctx.textBaseline = "middle";
+    ctx.font = (size || 16) + "px " + (font || "ui-monospace, SFMono-Regular, Consolas, monospace"); ctx.fillText(str, x, y);
+  }
+  function wrap(str, x, y, maxWidth, lineHeight, size, color) {
+    ctx.font = size + "px ui-monospace, SFMono-Regular, Consolas, monospace"; ctx.fillStyle = color; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    const words = str.split(" "); let line = "", yy = y;
+    for (const word of words) {
+      const test = line ? line + " " + word : word;
+      if (ctx.measureText(test).width > maxWidth && line) { ctx.fillText(line, x, yy); yy += lineHeight; line = word; }
+      else line = test;
+    }
+    if (line) { ctx.fillText(line, x, yy); yy += lineHeight; }
+    return yy;
+  }
+  function background(t) {
+    const g = ctx.createLinearGradient(0, 0, 0, 540); g.addColorStop(0, "#102238"); g.addColorStop(1, "#040a12"); ctx.fillStyle = g; ctx.fillRect(0, 0, 960, 540);
+    ctx.fillStyle = "#71e6ef12";
+    for (let i = 0; i < 34; i++) { const x = (i * 173 + 31) % 960, y = (i * 97 + 43) % 540; ctx.fillRect(x, y, 2, 2); }
+  }
+  function shell(title, sub) {
+    background(); ctx.strokeStyle = "#b58b4577"; ctx.lineWidth = 2; rr(22, 22, 916, 496, 22); ctx.stroke();
+    ctx.strokeStyle = "#71e6ef22"; rr(31, 31, 898, 478, 17); ctx.stroke();
+    label(title, 48, 57, 14, "#e8bd68"); label(sub, 912, 57, 11, "#8293a8", "right");
+  }
+  function initAudio() {
+    if (!audio) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      audio = new AC(); master = audio.createGain(); master.gain.value = muted ? 0 : 0.16; master.connect(audio.destination);
+    }
+    if (audio.state === "suspended") audio.resume();
+  }
+  function tone(freq, duration, type) {
+    if (!audio || !master || muted) return;
+    const o = audio.createOscillator(), g = audio.createGain(), now = audio.currentTime;
+    o.type = type || "sine"; o.frequency.setValueAtTime(freq, now); g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.22, now + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    o.connect(g); g.connect(master); o.start(now); o.stop(now + duration + 0.02);
+  }
+  function updateUI() {
+    for (let i = 0; i < 8; i++) {
+      const item = document.getElementById("lock-" + i);
+      item.className = "lock-item" + (phase === "lock" && i === current ? " active" : "") + ((phase === "finale" || phase === "end" || (phase === "lock" && i < current)) ? " open" : "");
+    }
+    chapter.textContent = phase === "intro" ? "PROLOGUE" : phase === "lock" ? "LOCK 0" + (current + 1) + " / 08 · " + NAMES[current] : phase === "finale" || phase === "end" ? "VAULT OPEN" : "PROLOGUE";
+    status.textContent = phase === "intro" ? "VAULT SEALED" : phase === "lock" ? (answer ? "CRACKING " + NAMES[current] : "READING " + NAMES[current]) : phase === "finale" || phase === "end" ? "GOLD SECURED" : "VAULT SEALED";
+    playButton.textContent = playing ? "Play" : "Play";
+  }
+  function enterLock(i) {
+    current = i; phase = "lock"; phaseTime = 0; answer = null; soundStep = 0;
+    try { answer = globalThis.crack(LOCKS[i]); }
+    catch (e) { answer = []; status.textContent = "LOCK FAULT"; }
+    updateUI(); tone(180 + i * 35, 0.12, "triangle");
+  }
+  function enterFinale() { phase = "finale"; phaseTime = 0; updateUI(); tone(523, 0.35, "sine"); tone(659, 0.5, "sine"); }
+  function drawIntro(t) {
+    shell("THE VAULT", "SECURE FACILITY · 08 LOCKS");
+    const pulse = 1 + Math.sin(t * 2) * 0.02;
+    ctx.save(); ctx.translate(480, 285); ctx.scale(pulse, pulse); ctx.translate(-480, -285);
+    ctx.fillStyle = "#0a1623"; ctx.beginPath(); ctx.arc(480, 285, 157, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#e8bd68"; ctx.lineWidth = 8; ctx.stroke(); ctx.strokeStyle = "#71e6ef55"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(480, 285, 133, 0, Math.PI * 2); ctx.stroke();
+    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 - Math.PI / 2, x = 480 + Math.cos(a) * 145, y = 285 + Math.sin(a) * 145; ctx.fillStyle = i === 0 ? "#71e6ef" : "#e8bd6855"; ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.fill(); }
+    ctx.fillStyle = "#152b3d"; ctx.beginPath(); ctx.arc(480, 285, 82, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = "#e8bd68"; ctx.stroke();
+    label("VIII", 480, 285, 38, "#e8bd68", "center"); ctx.restore();
+    label("THE DOOR IS CLOSED", 480, 485, 13, "#8293a8", "center");
+  }
+  function drawKeypad(p) {
+    shell("KEYPAD", "MACHINE SEQUENCE · NEXT THREE");
+    const lock = LOCKS[0]; label("OBSERVED", 65, 105, 11, "#8293a8");
+    for (let i = 0; i < lock.seen.length; i++) { const col = i % 2, row = Math.floor(i / 2); label(String(lock.seen[i]), 70 + col * 150, 137 + row * 30, 18, "#b9c9d8"); }
+    label("PREDICTION", 655, 105, 11, "#e8bd68");
+    for (let i = 0; i < 3; i++) { const on = p > (i + 1) / 4; label(on ? String(answer[i]) : "— — —", 665, 155 + i * 70, 28, on ? "#71e6ef" : "#40556b"); }
+    for (let i = 0; i < 12; i++) { const x = 390 + (i % 3) * 70, y = 150 + Math.floor(i / 3) * 48; ctx.fillStyle = "#152b3d"; rr(x, y, 52, 34, 6); ctx.fill(); ctx.strokeStyle = "#496278"; ctx.stroke(); label(String((i + 1) % 10), x + 26, y + 17, 15, "#b9c9d8", "center"); }
+    label("NEXT = (A × LAST + C) MOD M", 480, 485, 12, "#8293a8", "center");
+  }
+  function drawCipher(p) {
+    shell("VIGENÈRE CIPHER", "LETTERS ONLY · KEY ADVANCES ON A–Z");
+    const lock = LOCKS[1]; label("CIPHERTEXT", 65, 100, 11, "#8293a8"); wrap(lock.text, 65, 128, 825, 23, 15, "#b9c9d8");
+    label("RECOVERED PLAINTEXT", 65, 300, 11, "#e8bd68");
+    const shown = answer ? answer.slice(0, Math.floor(answer.length * clamp((p - .12) / .75, 0, 1))) : "";
+    wrap(shown || "· · ·", 65, 330, 825, 25, 17, "#71e6ef");
+    const wheel = "VAULTKEY";
+    for (let i = 0; i < 12; i++) { const x = 90 + i * 65; ctx.fillStyle = "#152b3d"; ctx.beginPath(); ctx.arc(x, 475, 19, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = i / 12 < p ? "#e8bd68" : "#40556b"; ctx.stroke(); label(wheel[i % wheel.length], x, 475, 13, "#dce8f1", "center"); }
+  }
+  function drawDials(p) {
+    shell("FIVE DIALS", "EACH PRESS TURNS THE CROSS");
+    const lock = LOCKS[2], n = lock.n, values = lock.grid.map(r => r.slice()), counts = answer ? answer.map(r => r.slice()) : lock.grid.map(r => r.map(() => 0));
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+      const count = Math.floor(counts[r][c] * p);
+      for (let k = 0; k < count; k++) for (const d of [[0,0],[-1,0],[1,0],[0,-1],[0,1]]) { const y = r + d[0], x = c + d[1]; if (y >= 0 && y < n && x >= 0 && x < n) values[y][x] = (values[y][x] + 1) % 5; }
+    }
+    const size = Math.min(60, 330 / n), ox = 480 - size * n / 2, oy = 275 - size * n / 2;
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+      const x = ox + c * size + size / 2, y = oy + r * size + size / 2;
+      ctx.fillStyle = values[r][c] === 0 ? "#173d3c" : "#152b3d"; ctx.beginPath(); ctx.arc(x, y, size * .36, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = values[r][c] === 0 ? "#71e6ef" : "#e8bd68"; ctx.lineWidth = 3; ctx.stroke();
+      label(String(values[r][c]), x, y, 22, "#e8eef5", "center");
+    }
+    label("ALL DIALS MUST READ ZERO", 480, 485, 12, "#8293a8", "center");
+  }
+  function drawPicture(p) {
+    shell("NONOGRAM", "ROW AND COLUMN RUNS");
+    const lock = LOCKS[3], rows = answer && answer.length ? answer : lock.rows.map(() => "").concat(), R = rows.length, C = lock.cols.length, size = Math.min(42, 390 / C, 350 / R), ox = 480 - C * size / 2, oy = 270 - R * size / 2;
+    for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
+      const on = rows[r] && rows[r][c] === "#" && (r * C + c) / (R * C) < p * 1.15, x = ox + c * size, y = oy + r * size;
+      ctx.fillStyle = on ? "#e8bd68" : "#102234"; ctx.fillRect(x + 1, y + 1, size - 2, size - 2); ctx.strokeStyle = "#365069"; ctx.strokeRect(x + .5, y + .5, size - 1, size - 1);
+    }
+    label("FILL EVERY RUN · LEAVE EVERY GAP", 480, 485, 12, "#8293a8", "center");
+  }
+  const LD = [[0,1],[1,0],[0,-1],[-1,0]];
+  function beamPath(lock, mirrors) {
+    const grid = lock.grid, R = grid.length, C = grid[0].length, map = new Map((mirrors || []).map(m => [m[0] * C + m[1], m[2]]));
+    let r = 0, c = 0, d = 0; const seen = new Set(), path = [];
+    for (let z = 0; z < R * C * 8 + 20; z++) {
+      if (r < 0 || r >= R || c < 0 || c >= C || grid[r][c] === "#") break;
+      const key = r + ":" + c + ":" + d; if (seen.has(key)) break; seen.add(key); path.push({r,c,d});
+      const m = map.get(r * C + c); if (m) d = m === "/" ? 3 - d : d ^ 1;
+      r += LD[d][0]; c += LD[d][1];
+    }
+    return path;
+  }
+  function drawLasers(p) {
+    shell("LASER VAULT", "TURN THE BEAM · WAKE EVERY CRYSTAL");
+    const lock = LOCKS[4], R = lock.grid.length, C = lock.grid[0].length, size = Math.min(48, 570 / C, 350 / R), ox = 480 - C * size / 2, oy = 270 - R * size / 2, path = beamPath(lock, answer), shown = Math.floor(path.length * clamp(p * 1.15, 0, 1)), visited = new Set();
+    for (let i = 0; i < shown; i++) visited.add(path[i].r * C + path[i].c);
+    for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
+      const ch = lock.grid[r][c], x = ox + c * size, y = oy + r * size;
+      ctx.fillStyle = ch === "#" ? "#31465a" : "#0d2032"; ctx.fillRect(x + 1, y + 1, size - 2, size - 2);
+      if (ch === "*") { ctx.fillStyle = visited.has(r * C + c) ? "#fff2a8" : "#71e6ef"; ctx.shadowColor = "#71e6ef"; ctx.shadowBlur = visited.has(r * C + c) ? 22 : 8; ctx.beginPath(); ctx.arc(x + size / 2, y + size / 2, size * .18, 0, Math.PI * 2); ctx.fill(); ctx.shadowBlur = 0; }
+    }
+    for (const m of answer || []) { const x = ox + m[1] * size + size / 2, y = oy + m[0] * size + size / 2; ctx.strokeStyle = "#e8bd68"; ctx.lineWidth = 4; ctx.beginPath(); if (m[2] === "/") { ctx.moveTo(x - 12, y + 12); ctx.lineTo(x + 12, y - 12); } else { ctx.moveTo(x - 12, y - 12); ctx.lineTo(x + 12, y + 12); } ctx.stroke(); }
+    ctx.strokeStyle = "#71e6ef"; ctx.lineWidth = 3; ctx.shadowColor = "#71e6ef"; ctx.shadowBlur = 12; ctx.beginPath();
+    for (let i = 0; i < shown; i++) { const q = path[i], x = ox + q.c * size + size / 2, y = oy + q.r * size + size / 2; if (!i) ctx.moveTo(x, y); else ctx.lineTo(x, y); } ctx.stroke(); ctx.shadowBlur = 0;
+    label("BEAM INTEGRITY " + Math.round(p * 100) + "%", 480, 485, 12, "#8293a8", "center");
+  }
+  function drawGuards(p) {
+    shell("PATROL GRID", "MOVE · WAIT · NEVER BE SEEN");
+    const lock = LOCKS[5], grid = lock.grid, R = grid.length, C = grid[0].length, size = Math.min(39, 650 / C, 350 / R), ox = 480 - C * size / 2, oy = 270 - R * size / 2, moves = answer || "";
+    const tick = Math.min(moves.length, Math.floor(p * (moves.length + 1))); let pr = 0, pc = 0;
+    for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) if (grid[r][c] === "S") { pr = r; pc = c; }
+    const delta = {U:[-1,0],D:[1,0],L:[0,-1],R:[0,1]};
+    for (let i = 0; i < tick; i++) { const d = delta[moves[i]]; if (d) { pr += d[0]; pc += d[1]; } }
+    for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) { ctx.fillStyle = grid[r][c] === "#" ? "#31465a" : "#0d2032"; ctx.fillRect(ox + c * size + 1, oy + r * size + 1, size - 2, size - 2); }
+    for (const g of lock.guards) {
+      const q = g.path[tick % g.path.length], nq = g.path[(tick + 1) % g.path.length], dr = Math.sign(nq[0] - q[0]), dc = Math.sign(nq[1] - q[1]);
+      ctx.strokeStyle = "#e8bd6855"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(ox + (q[1] + .5) * size, oy + (q[0] + .5) * size); ctx.lineTo(ox + (q[1] + .5 + dc * 4) * size, oy + (q[0] + .5 + dr * 4) * size); ctx.stroke();
+      ctx.fillStyle = "#e8bd68"; ctx.beginPath(); ctx.arc(ox + (q[1] + .5) * size, oy + (q[0] + .5) * size, size * .25, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.fillStyle = "#71e6ef"; ctx.shadowColor = "#71e6ef"; ctx.shadowBlur = 15; ctx.beginPath(); ctx.arc(ox + (pc + .5) * size, oy + (pr + .5) * size, size * .27, 0, Math.PI * 2); ctx.fill(); ctx.shadowBlur = 0;
+    label("TICK " + tick + " / " + moves.length, 480, 485, 12, "#8293a8", "center");
+  }
+  function crateFrame(lock, moves) {
+    const g = lock.grid.map(r => r.split("")), R = g.length, C = Math.max.apply(null, g.map(r => r.length)); let pr = 0, pc = 0, crates = [];
+    for (let r = 0; r < R; r++) for (let c = 0; c < g[r].length; c++) { if (g[r][c] === "@" || g[r][c] === "+") { pr = r; pc = c; } if (g[r][c] === "$" || g[r][c] === "*") crates.push([r,c]); }
+    const ds = {U:[-1,0],D:[1,0],L:[0,-1],R:[0,1]};
+    for (let i = 0; i < moves.length; i++) { const d = ds[moves[i]]; if (!d) continue; const r = pr + d[0], c = pc + d[1], ci = crates.findIndex(q => q[0] === r && q[1] === c); if (ci >= 0) { crates[ci] = [r + d[0], c + d[1]]; } pr = r; pc = c; }
+    return {g,R,C,pr,pc,crates};
+  }
+  function drawCrates(p) {
+    shell("SOKOBAN", "PUSH EVERY CRATE ONTO A TARGET");
+    const lock = LOCKS[6], moves = answer || "", state = crateFrame(lock, moves.slice(0, Math.floor(moves.length * p))), size = Math.min(48, 570 / state.C, 350 / state.R), ox = 480 - state.C * size / 2, oy = 270 - state.R * size / 2;
+    for (let r = 0; r < state.R; r++) for (let c = 0; c < state.C; c++) { const ch = state.g[r][c] || "#", x = ox + c * size, y = oy + r * size; ctx.fillStyle = ch === "#" ? "#31465a" : "#0d2032"; ctx.fillRect(x + 1, y + 1, size - 2, size - 2); if (ch === "." || ch === "*" || ch === "+") { ctx.strokeStyle = "#e8bd68"; ctx.beginPath(); ctx.arc(x + size / 2, y + size / 2, size * .22, 0, Math.PI * 2); ctx.stroke(); } }
+    for (const q of state.crates) { ctx.fillStyle = "#e8bd68"; ctx.fillRect(ox + q[1] * size + 7, oy + q[0] * size + 7, size - 14, size - 14); }
+    ctx.fillStyle = "#71e6ef"; ctx.beginPath(); ctx.arc(ox + (state.pc + .5) * size, oy + (state.pr + .5) * size, size * .23, 0, Math.PI * 2); ctx.fill();
+    label("CRATES " + state.crates.length + " · TARGETS LOCKED", 480, 485, 12, "#8293a8", "center");
+  }
+  function drawLoot(p) {
+    shell("TWO-CONSTRAINT KNAPSACK", "WEIGHT · VOLUME · MAXIMUM GOLD");
+    const lock = LOCKS[7], selected = new Set(answer || []), cols = 2;
+    for (let i = 0; i < lock.items.length; i++) {
+      const it = lock.items[i], col = i % cols, row = Math.floor(i / cols), x = 70 + col * 420, y = 105 + row * 48, on = selected.has(i) && p > (i + 1) / (lock.items.length + 2);
+      ctx.fillStyle = on ? "#3b321c" : "#102234"; rr(x, y, 390, 39, 7); ctx.fill(); ctx.strokeStyle = on ? "#e8bd68" : "#365069"; ctx.stroke();
+      label("#" + i + "  W" + it.w + "  V" + it.v + "  GOLD " + it.gold, x + 13, y + 20, 14, on ? "#fff0b0" : "#a9bac9");
+    }
+    const gold = (answer || []).reduce((s, i) => s + lock.items[i].gold, 0) * clamp(p * 1.3, 0, 1);
+    label("GOLD RECOVERED  " + Math.round(gold), 480, 485, 16, "#e8bd68", "center");
+  }
+  function drawFinale(p) {
+    background(); const open = ease(p / .75);
+    label("THE VAULT", 480, 60, 26, "#e8bd68", "center");
+    label("GOLD SECURED", 480, 92, 13, "#71e6ef", "center");
+    ctx.fillStyle = "#2b2110"; rr(165, 112, 630, 350, 18); ctx.fill(); ctx.strokeStyle = "#e8bd68"; ctx.lineWidth = 4; ctx.stroke();
+    for (let i = 0; i < 90; i++) { const x = 205 + (i * 67) % 545, y = 405 - (i * 31) % 150, r = 5 + (i % 4) * 2; ctx.fillStyle = i % 3 ? "#e8bd68" : "#fff0a0"; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); }
+    if (open > 0) { ctx.fillStyle = "rgba(232,189,104," + (open * .13) + ")"; ctx.beginPath(); ctx.moveTo(480, 280); ctx.lineTo(100, 100); ctx.lineTo(100, 470); ctx.closePath(); ctx.fill(); }
+    const freeX = 180 + 600 * Math.cos(open * Math.PI / 2), topShift = open * 65;
+    ctx.fillStyle = "#152b3d"; ctx.strokeStyle = "#e8bd68"; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(180, 112); ctx.lineTo(freeX, 112 + topShift); ctx.lineTo(freeX, 462 - topShift); ctx.lineTo(180, 462); ctx.closePath(); ctx.fill(); ctx.stroke();
+    for (let i = 0; i < 8; i++) { const y = 145 + i * 40; ctx.fillStyle = "#e8bd6855"; ctx.beginPath(); ctx.arc(195, y, 5, 0, Math.PI * 2); ctx.fill(); }
+    label(open > .92 ? "THE HEIST IS COMPLETE" : "THE DOOR IS SWINGING OPEN", 480, 505, 14, open > .92 ? "#e8bd68" : "#8293a8", "center");
+  }
+  function draw(t) {
+    if (phase === "intro") drawIntro(t);
+    else if (phase === "lock") {
+      const p = clamp(phaseTime / LOCK_SECONDS, 0, 1);
+      if (current === 0) drawKeypad(p); else if (current === 1) drawCipher(p); else if (current === 2) drawDials(p); else if (current === 3) drawPicture(p); else if (current === 4) drawLasers(p); else if (current === 5) drawGuards(p); else if (current === 6) drawCrates(p); else drawLoot(p);
+    } else drawFinale(phaseTime / FINALE_SECONDS);
+    const overall = phase === "intro" ? phaseTime / (INTRO_SECONDS + 8 * LOCK_SECONDS + FINALE_SECONDS) : phase === "lock" ? (INTRO_SECONDS + current * LOCK_SECONDS + phaseTime) / (INTRO_SECONDS + 8 * LOCK_SECONDS + FINALE_SECONDS) : (INTRO_SECONDS + 8 * LOCK_SECONDS + phaseTime) / (INTRO_SECONDS + 8 * LOCK_SECONDS + FINALE_SECONDS);
+    progress.style.width = (clamp(overall, 0, 1) * 100) + "%";
+  }
+  function frame(now) {
+    if (!playing) return;
+    const dt = Math.min(.08, Math.max(0, (now - last) / 1000)); last = now; phaseTime += dt;
+    if (phase === "intro" && phaseTime >= INTRO_SECONDS) enterLock(0);
+    else if (phase === "lock" && phaseTime >= LOCK_SECONDS) { if (current < 7) enterLock(current + 1); else enterFinale(); }
+    else if ((phase === "finale" || phase === "end") && phaseTime >= FINALE_SECONDS) { phase = "end"; phaseTime = FINALE_SECONDS; playing = false; updateUI(); }
+    if (phase === "lock") { const step = Math.floor(phaseTime / 2); if (step > soundStep) { soundStep = step; tone(260 + current * 30 + step * 45, .07, "square"); } }
+    draw(now / 1000);
+    if (playing) raf = requestAnimationFrame(frame);
+  }
+  function startPlayback() {
+    initAudio(); if (phase === "end") { phase = "intro"; phaseTime = 0; current = 0; answer = null; }
+    playing = true; last = performance.now(); cancelAnimationFrame(raf); raf = requestAnimationFrame(frame); updateUI();
+  }
+  document.getElementById("play").addEventListener("click", startPlayback);
+  document.getElementById("pause").addEventListener("click", function () { playing = false; cancelAnimationFrame(raf); updateUI(); });
+  document.getElementById("skip").addEventListener("click", function () {
+    initAudio();
+    if (phase === "intro") enterLock(0); else if (phase === "lock") { if (current < 7) enterLock(current + 1); else enterFinale(); } else if (phase === "finale") { phase = "end"; phaseTime = FINALE_SECONDS; updateUI(); } else enterLock(0);
+    last = performance.now(); draw(performance.now() / 1000);
+  });
+  document.getElementById("restart").addEventListener("click", function () { phase = "intro"; phaseTime = 0; current = 0; answer = null; startPlayback(); });
+  document.getElementById("mute").addEventListener("click", function () { muted = !muted; if (master) master.gain.value = muted ? 0 : .16; this.textContent = muted ? "Unmute" : "Mute"; this.setAttribute("aria-pressed", String(muted)); });
+  updateUI(); draw(0);
+})();
+</script>
+</body>
+</html>

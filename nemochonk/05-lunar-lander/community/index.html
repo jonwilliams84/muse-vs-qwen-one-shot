@@ -1,0 +1,520 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Lunar Lander</title>
+  <style>
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #05070d;
+    }
+    body {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    canvas {
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game" width="1200" height="700"></canvas>
+  <script>
+    (() => {
+      'use strict';
+
+      const WIDTH = 1200;
+      const HEIGHT = 700;
+      const DT = 1 / 60;
+      const GRAVITY = 40;
+      const THRUST = 100;
+      const TURN_RATE = 120;
+      const FUEL_BURN = 12;
+      const SHIP_WIDTH = 24;
+      const SHIP_HEIGHT = 28;
+      const PAD_LEFT = 850;
+      const PAD_RIGHT = 950;
+      const PAD_Y = 620;
+      const EPS = 1e-7;
+
+      const GROUND = [
+        { x: 0, y: 560 },
+        { x: 150, y: 600 },
+        { x: 300, y: 480 },
+        { x: 450, y: 640 },
+        { x: 600, y: 520 },
+        { x: 750, y: 620 },
+        { x: 850, y: 620 },
+        { x: 950, y: 620 },
+        { x: 1050, y: 540 },
+        { x: 1200, y: 600 }
+      ];
+
+      const canvas = document.getElementById('game');
+      const ctx = canvas.getContext('2d');
+      const keys = { left: false, right: false, up: false };
+
+      let ship;
+      let manual = false;
+      let accumulator = 0;
+      let lastTime = null;
+      let engineVisual = false;
+      let crashParticles = [];
+
+      let audioContext = null;
+      let engineOscillator = null;
+      let engineGain = null;
+      let engineSoundActive = false;
+
+      function initialShip() {
+        return {
+          x: 200,
+          y: 80,
+          vx: 60,
+          vy: 0,
+          angle: 0,
+          fuel: 100,
+          status: 'flying',
+          score: 0
+        };
+      }
+
+      function getState() {
+        return {
+          x: ship.x,
+          y: ship.y,
+          vx: ship.vx,
+          vy: ship.vy,
+          angle: ship.angle,
+          fuel: ship.fuel,
+          status: ship.status,
+          score: ship.score
+        };
+      }
+
+      function ensureAudio() {
+        if (!audioContext) {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (!AudioContextClass) return;
+          audioContext = new AudioContextClass();
+          engineGain = audioContext.createGain();
+          engineGain.gain.value = 0;
+          engineOscillator = audioContext.createOscillator();
+          engineOscillator.type = 'sawtooth';
+          engineOscillator.frequency.value = 75;
+          engineOscillator.connect(engineGain);
+          engineGain.connect(audioContext.destination);
+          engineOscillator.start();
+        }
+        if (audioContext.state === 'suspended') {
+          const resumed = audioContext.resume();
+          if (resumed && resumed.catch) resumed.catch(() => {});
+        }
+      }
+
+      function syncEngineSound(active) {
+        if (!audioContext || !engineGain || engineSoundActive === active) return;
+        engineSoundActive = active;
+        const now = audioContext.currentTime;
+        engineGain.gain.cancelScheduledValues(now);
+        engineGain.gain.setValueAtTime(active ? 0.055 : 0, now);
+      }
+
+      function playTone(frequency, duration, type, volume, start, endFrequency) {
+        if (!audioContext) return;
+        const oscillator = audioContext.createOscillator();
+        const gain = audioContext.createGain();
+        oscillator.type = type;
+        oscillator.frequency.setValueAtTime(frequency, start);
+        if (endFrequency !== undefined) {
+          oscillator.frequency.exponentialRampToValueAtTime(endFrequency, start + duration);
+        }
+        gain.gain.setValueAtTime(volume, start);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+        oscillator.connect(gain);
+        gain.connect(audioContext.destination);
+        oscillator.start(start);
+        oscillator.stop(start + duration + 0.02);
+      }
+
+      function playLandingSound() {
+        if (!audioContext) return;
+        const now = audioContext.currentTime;
+        playTone(440, 0.16, 'sine', 0.12, now);
+        playTone(660, 0.22, 'sine', 0.12, now + 0.14);
+      }
+
+      function playCrashSound() {
+        if (!audioContext) return;
+        const now = audioContext.currentTime;
+        playTone(140, 0.45, 'sawtooth', 0.16, now, 45);
+        playTone(70, 0.35, 'square', 0.08, now + 0.03, 35);
+      }
+
+      function cross(a, b, c) {
+        return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+      }
+
+      function onSegment(p, a, b) {
+        return p.x >= Math.min(a.x, b.x) - EPS &&
+          p.x <= Math.max(a.x, b.x) + EPS &&
+          p.y >= Math.min(a.y, b.y) - EPS &&
+          p.y <= Math.max(a.y, b.y) + EPS &&
+          Math.abs(cross(a, b, p)) <= EPS;
+      }
+
+      function segmentsIntersect(a, b, c, d) {
+        const abC = cross(a, b, c);
+        const abD = cross(a, b, d);
+        const cdA = cross(c, d, a);
+        const cdB = cross(c, d, b);
+        if (((abC > EPS && abD < -EPS) || (abC < -EPS && abD > EPS)) &&
+            ((cdA > EPS && cdB < -EPS) || (cdA < -EPS && cdB > EPS))) {
+          return true;
+        }
+        return (Math.abs(abC) <= EPS && onSegment(c, a, b)) ||
+          (Math.abs(abD) <= EPS && onSegment(d, a, b)) ||
+          (Math.abs(cdA) <= EPS && onSegment(a, c, d)) ||
+          (Math.abs(cdB) <= EPS && onSegment(b, c, d));
+      }
+
+      function shipCorners() {
+        const radians = ship.angle * Math.PI / 180;
+        const cosine = Math.cos(radians);
+        const sine = Math.sin(radians);
+        const local = [
+          { x: -SHIP_WIDTH / 2, y: -SHIP_HEIGHT / 2 },
+          { x: SHIP_WIDTH / 2, y: -SHIP_HEIGHT / 2 },
+          { x: SHIP_WIDTH / 2, y: SHIP_HEIGHT / 2 },
+          { x: -SHIP_WIDTH / 2, y: SHIP_HEIGHT / 2 }
+        ];
+        return local.map(point => ({
+          x: ship.x + point.x * cosine - point.y * sine,
+          y: ship.y + point.x * sine + point.y * cosine
+        }));
+      }
+
+      function pointInShip(point, corners) {
+        let positive = false;
+        let negative = false;
+        for (let i = 0; i < corners.length; i++) {
+          const value = cross(corners[i], corners[(i + 1) % corners.length], point);
+          if (value > EPS) positive = true;
+          if (value < -EPS) negative = true;
+          if (positive && negative) return false;
+        }
+        return true;
+      }
+
+      function pointBelowGround(point) {
+        if (point.x < -EPS || point.x > WIDTH + EPS) return false;
+        for (let i = 0; i < GROUND.length - 1; i++) {
+          const a = GROUND[i];
+          const b = GROUND[i + 1];
+          if (point.x < Math.min(a.x, b.x) - EPS ||
+              point.x > Math.max(a.x, b.x) + EPS) continue;
+          const dx = b.x - a.x;
+          if (Math.abs(dx) <= EPS) continue;
+          const t = (point.x - a.x) / dx;
+          const surfaceY = a.y + (b.y - a.y) * t;
+          if (point.y >= surfaceY - EPS) return true;
+        }
+        return false;
+      }
+
+      function touchesGround(corners) {
+        if (pointBelowGround({ x: ship.x, y: ship.y })) return true;
+        for (const corner of corners) {
+          if (pointBelowGround(corner)) return true;
+        }
+
+        for (let i = 0; i < GROUND.length - 1; i++) {
+          const a = GROUND[i];
+          const b = GROUND[i + 1];
+          if (pointInShip(a, corners) || pointInShip(b, corners)) return true;
+          for (let j = 0; j < corners.length; j++) {
+            if (segmentsIntersect(corners[j], corners[(j + 1) % corners.length], a, b)) {
+              return true;
+            }
+          }
+        }
+        return false;
+      }
+
+      function angleFromUpright(angle) {
+        const wrapped = ((angle % 360) + 360) % 360;
+        return Math.min(wrapped, 360 - wrapped);
+      }
+
+      function overPad(corners) {
+        return corners.every(point =>
+          point.x >= PAD_LEFT - EPS && point.x <= PAD_RIGHT + EPS
+        );
+      }
+
+      function spawnCrashParticles() {
+        const centerX = Math.max(20, Math.min(WIDTH - 20, ship.x));
+        const centerY = Math.max(20, Math.min(HEIGHT - 20, ship.y));
+        crashParticles = [];
+        for (let i = 0; i < 40; i++) {
+          const angle = i * 2.399963229728653;
+          const radius = 8 + (i % 8) * 6;
+          crashParticles.push({
+            x: Math.max(2, Math.min(WIDTH - 2, centerX + Math.cos(angle) * radius)),
+            y: Math.max(2, Math.min(HEIGHT - 2, centerY + Math.sin(angle) * radius)),
+            size: 2 + (i % 3),
+            color: i % 2 === 0 ? '#ff9d00' : '#ff5555'
+          });
+        }
+      }
+
+      function endRound(landed) {
+        if (ship.status !== 'flying') return;
+        ship.status = landed ? 'landed' : 'crashed';
+        ship.score = landed ? Math.floor(1000 + ship.fuel * 10 + EPS) : 0;
+        ship.vx = 0;
+        ship.vy = 0;
+        engineVisual = false;
+        syncEngineSound(false);
+        if (landed) playLandingSound();
+        else {
+          spawnCrashParticles();
+          playCrashSound();
+        }
+      }
+
+      function physicsStep(input) {
+        if (ship.status !== 'flying') return;
+        const left = !!input.left;
+        const right = !!input.right;
+        const up = !!input.up;
+
+        const turn = (right ? 1 : 0) - (left ? 1 : 0);
+        ship.angle += turn * TURN_RATE * DT;
+
+        if (up && ship.fuel > 0) {
+          const burnTime = Math.min(DT, ship.fuel / FUEL_BURN);
+          const radians = ship.angle * Math.PI / 180;
+          ship.vx += Math.sin(radians) * THRUST * burnTime;
+          ship.vy += -Math.cos(radians) * THRUST * burnTime;
+          ship.fuel = Math.max(0, ship.fuel - FUEL_BURN * burnTime);
+          if (ship.fuel < EPS) ship.fuel = 0;
+        }
+
+        ship.vy += GRAVITY * DT;
+        ship.x += ship.vx * DT;
+        ship.y += ship.vy * DT;
+
+        if (ship.x < 0 || ship.x > WIDTH || ship.y < 0) {
+          endRound(false);
+          return;
+        }
+
+        const corners = shipCorners();
+        if (touchesGround(corners)) {
+          const safeDownward = Math.max(0, ship.vy) <= 40 + EPS;
+          const safeSideways = Math.abs(ship.vx) <= 20 + EPS;
+          const safeAngle = angleFromUpright(ship.angle) <= 10 + EPS;
+          endRound(overPad(corners) && safeDownward && safeSideways && safeAngle);
+        }
+      }
+
+      function reset() {
+        ship = initialShip();
+        keys.left = false;
+        keys.right = false;
+        keys.up = false;
+        accumulator = 0;
+        lastTime = null;
+        engineVisual = false;
+        crashParticles = [];
+        syncEngineSound(false);
+        return getState();
+      }
+
+      function step(n, input) {
+        manual = true;
+        accumulator = 0;
+        lastTime = null;
+        const numericN = Number(n);
+        const count = Number.isFinite(numericN) ? Math.max(0, Math.floor(numericN)) : 0;
+        const controls = input || {};
+        for (let i = 0; i < count && ship.status === 'flying'; i++) {
+          physicsStep(controls);
+        }
+        engineVisual = false;
+        syncEngineSound(false);
+        return getState();
+      }
+
+      function resize() {
+        const scale = Math.min(window.innerWidth / WIDTH, window.innerHeight / HEIGHT);
+        canvas.style.width = `${WIDTH * scale}px`;
+        canvas.style.height = `${HEIGHT * scale}px`;
+      }
+
+      function drawGround() {
+        ctx.strokeStyle = '#7f8c8d';
+        ctx.lineWidth = 6;
+        ctx.lineJoin = 'miter';
+        ctx.beginPath();
+        ctx.moveTo(GROUND[0].x, GROUND[0].y);
+        for (let i = 1; i < GROUND.length; i++) {
+          ctx.lineTo(GROUND[i].x, GROUND[i].y);
+        }
+        ctx.stroke();
+
+        ctx.strokeStyle = '#39ff88';
+        ctx.lineWidth = 8;
+        ctx.beginPath();
+        ctx.moveTo(PAD_LEFT, PAD_Y);
+        ctx.lineTo(PAD_RIGHT, PAD_Y);
+        ctx.stroke();
+      }
+
+      function drawShip() {
+        ctx.save();
+        ctx.translate(ship.x, ship.y);
+        ctx.rotate(ship.angle * Math.PI / 180);
+
+        if (engineVisual) {
+          ctx.fillStyle = '#ff9d00';
+          ctx.beginPath();
+          ctx.moveTo(-6, SHIP_HEIGHT / 2);
+          ctx.lineTo(6, SHIP_HEIGHT / 2);
+          ctx.lineTo(0, SHIP_HEIGHT / 2 + 20);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = '#ffe66d';
+          ctx.beginPath();
+          ctx.moveTo(-3, SHIP_HEIGHT / 2);
+          ctx.lineTo(3, SHIP_HEIGHT / 2);
+          ctx.lineTo(0, SHIP_HEIGHT / 2 + 12);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        ctx.fillStyle = ship.status === 'crashed' ? '#ff6666' : '#e6edf3';
+        ctx.fillRect(-SHIP_WIDTH / 2, -SHIP_HEIGHT / 2, SHIP_WIDTH, SHIP_HEIGHT);
+        ctx.restore();
+      }
+
+      function drawCrashParticles() {
+        for (const particle of crashParticles) {
+          ctx.fillStyle = particle.color;
+          ctx.fillRect(particle.x, particle.y, particle.size, particle.size);
+        }
+      }
+
+      function drawHud() {
+        const downward = Math.max(0, ship.vy);
+        const sideways = Math.abs(ship.vx);
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'alphabetic';
+        ctx.font = '18px monospace';
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(`Fuel: ${ship.fuel.toFixed(1)}`, 20, 30);
+        ctx.fillStyle = downward <= 40 + EPS ? '#39ff88' : '#ff5555';
+        ctx.fillText(`Downward speed: ${downward.toFixed(1)}`, 20, 54);
+        ctx.fillStyle = sideways <= 20 + EPS ? '#39ff88' : '#ff5555';
+        ctx.fillText(`Sideways speed: ${sideways.toFixed(1)}`, 20, 78);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(`Angle: ${ship.angle.toFixed(1)}°`, 20, 102);
+      }
+
+      function drawEndMessage() {
+        if (ship.status === 'flying') return;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'alphabetic';
+        ctx.font = 'bold 42px sans-serif';
+        ctx.fillStyle = ship.status === 'landed' ? '#39ff88' : '#ff5555';
+        ctx.fillText(ship.status === 'landed' ? 'LANDED' : 'CRASHED', WIDTH / 2, 300);
+        if (ship.status === 'landed') {
+          ctx.font = '24px monospace';
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText(`Score: ${ship.score}`, WIDTH / 2, 340);
+        }
+      }
+
+      function draw() {
+        ctx.clearRect(0, 0, WIDTH, HEIGHT);
+        ctx.fillStyle = '#05070d';
+        ctx.fillRect(0, 0, WIDTH, HEIGHT);
+        drawGround();
+        drawShip();
+        drawCrashParticles();
+        drawHud();
+        drawEndMessage();
+      }
+
+      function frame(time) {
+        if (lastTime === null) lastTime = time;
+        const elapsed = Math.max(0, (time - lastTime) / 1000);
+        lastTime = time;
+
+        if (manual || ship.status !== 'flying') {
+          accumulator = 0;
+          engineVisual = false;
+        } else {
+          accumulator += elapsed;
+          while (accumulator + EPS >= DT && ship.status === 'flying') {
+            physicsStep(keys);
+            accumulator = Math.max(0, accumulator - DT);
+          }
+          engineVisual = ship.status === 'flying' && keys.up && ship.fuel > 0;
+        }
+        syncEngineSound(engineVisual && !manual);
+        draw();
+        requestAnimationFrame(frame);
+      }
+
+      window.addEventListener('keydown', event => {
+        ensureAudio();
+        if (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'ArrowUp') {
+          event.preventDefault();
+        }
+        if (event.key === 'ArrowLeft') keys.left = true;
+        if (event.key === 'ArrowRight') keys.right = true;
+        if (event.key === 'ArrowUp') keys.up = true;
+        if ((event.key === 'r' || event.key === 'R') && !event.repeat) {
+          event.preventDefault();
+          reset();
+        }
+      });
+
+      window.addEventListener('keyup', event => {
+        if (event.key === 'ArrowLeft') keys.left = false;
+        if (event.key === 'ArrowRight') keys.right = false;
+        if (event.key === 'ArrowUp') {
+          keys.up = false;
+          engineVisual = false;
+          syncEngineSound(false);
+        }
+      });
+
+      window.addEventListener('blur', () => {
+        keys.left = false;
+        keys.right = false;
+        keys.up = false;
+        engineVisual = false;
+        syncEngineSound(false);
+      });
+      window.addEventListener('resize', resize);
+
+      window.lander = {
+        state: getState,
+        reset,
+        step
+      };
+
+      reset();
+      resize();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

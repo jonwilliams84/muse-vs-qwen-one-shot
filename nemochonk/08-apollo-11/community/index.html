@@ -1,0 +1,880 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Apollo 11 — 60 seconds</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #000; }
+  body { font-family: Arial, Helvetica, sans-serif; color: #fff; }
+  #shell { position: absolute; overflow: hidden; background: #000; }
+  #film-canvas { display: block; width: 100%; height: 100%; }
+  #shot-title {
+    position: absolute; z-index: 6; left: 3.2%; bottom: 5.2%; opacity: 0;
+    font-size: clamp(13px, 1.65vw, 27px); font-weight: 500; letter-spacing: .19em;
+    text-shadow: 0 2px 12px #000, 0 0 3px #000; pointer-events: none; white-space: nowrap;
+  }
+  #countdown {
+    position: absolute; z-index: 6; left: 50%; top: 10%; transform: translateX(-50%);
+    opacity: 0; font-size: clamp(42px, 7vw, 112px); font-weight: 200; line-height: 1;
+    letter-spacing: .04em; text-shadow: 0 3px 20px #000, 0 0 4px #000; pointer-events: none;
+  }
+  #fade { position: absolute; z-index: 4; inset: 0; background: #000; opacity: 0; pointer-events: none; }
+  #progress {
+    position: absolute; z-index: 7; left: 3.2%; right: 3.2%; bottom: 1.7%; height: 5px;
+    cursor: pointer; opacity: 0; touch-action: none;
+  }
+  #progress:before { content: ""; position: absolute; left: 0; right: 0; top: 2px; height: 1px; background: #ffffff55; }
+  #progress-fill { position: absolute; left: 0; top: 1px; height: 3px; width: 0; background: #fff; box-shadow: 0 0 5px #ffffff88; }
+  body.started #progress { opacity: 1; }
+  .overlay { position: fixed; z-index: 20; inset: 0; display: flex; align-items: center; justify-content: center; background: #000; }
+  #replay { display: none; z-index: 30; }
+  button {
+    appearance: none; border: 1px solid #ffffffaa; border-radius: 2px; background: #000;
+    color: #fff; padding: 15px 28px 14px; font: 500 15px/1 Arial, Helvetica, sans-serif;
+    letter-spacing: .24em; cursor: pointer; transition: background .15s, color .15s, border-color .15s;
+  }
+  button:hover, button:focus-visible { background: #fff; color: #000; border-color: #fff; outline: none; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.165.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.165.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="shell">
+  <canvas id="film-canvas"></canvas>
+  <div id="shot-title"></div>
+  <div id="countdown"></div>
+  <div id="fade"></div>
+  <div id="progress" role="slider" aria-label="Film progress" aria-valuemin="0" aria-valuemax="60" aria-valuenow="0"><div id="progress-fill"></div></div>
+</div>
+<div id="launch" class="overlay"><button id="launch-button" type="button">LAUNCH</button></div>
+<div id="replay" class="overlay"><button id="replay-button" type="button">REPLAY</button></div>
+<script type="module">
+import * as THREE from 'three';
+
+// Apollo 11 — every visible and audible event is addressed by the film clock.
+const DURATION = 60;
+const ASPECT = 2.39;
+const SHOTS = [
+  { name: 'THE PAD', start: 0, end: 8 },
+  { name: 'LIFT-OFF', start: 8, end: 18 },
+  { name: 'STAGING', start: 18, end: 27 },
+  { name: 'THE CROSSING', start: 27, end: 36 },
+  { name: 'THE DESCENT', start: 36, end: 50 },
+  { name: 'TRANQUILITY', start: 50, end: 60 }
+];
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, p) => a + (b - a) * p;
+const smooth = (a, b, x) => { const p = clamp((x - a) / (b - a)); return p * p * (3 - 2 * p); };
+const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+function seeded(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+const canvas = document.getElementById('film-canvas');
+const shell = document.getElementById('shell');
+const titleEl = document.getElementById('shot-title');
+const countdownEl = document.getElementById('countdown');
+const fadeEl = document.getElementById('fade');
+const progressEl = document.getElementById('progress');
+const progressFill = document.getElementById('progress-fill');
+const launchEl = document.getElementById('launch');
+const replayEl = document.getElementById('replay');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.12;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.setClearColor(0x000000, 1);
+
+function makeCamera(fov = 50) { return new THREE.PerspectiveCamera(fov, ASPECT, 0.1, 2000); }
+function canvasTexture(canvas, srgb = true) {
+  const texture = new THREE.CanvasTexture(canvas);
+  if (srgb) texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+  return texture;
+}
+function makeRadialTexture(inner = 'rgba(255,255,255,1)', outer = 'rgba(255,255,255,0)') {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d');
+  const g = x.createRadialGradient(64, 64, 2, 64, 64, 62);
+  g.addColorStop(0, inner); g.addColorStop(.28, inner); g.addColorStop(1, outer);
+  x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+  return canvasTexture(c, false);
+}
+const smokeTexture = makeRadialTexture('rgba(255,255,255,.82)', 'rgba(255,255,255,0)');
+const glowTexture = makeRadialTexture('rgba(255,255,255,1)', 'rgba(255,255,255,0)');
+
+function makeRocketSkin() {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 1024;
+  const x = c.getContext('2d'); const r = seeded(101);
+  x.fillStyle = '#e8e8e1'; x.fillRect(0, 0, c.width, c.height);
+  for (let i = 0; i < 1800; i++) {
+    const a = r() * .035; x.fillStyle = `rgba(70,75,75,${a})`;
+    x.fillRect(r() * 512, r() * 1024, 1 + r() * 3, 1 + r() * 8);
+  }
+  x.strokeStyle = 'rgba(90,95,94,.18)'; x.lineWidth = 2;
+  for (let i = 0; i <= 8; i++) { x.beginPath(); x.moveTo(i * 64, 0); x.lineTo(i * 64, 1024); x.stroke(); }
+  for (let i = 0; i < 12; i++) { x.beginPath(); x.moveTo(0, i * 88); x.lineTo(512, i * 88); x.stroke(); }
+  const t = canvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+}
+const rocketSkin = makeRocketSkin();
+
+function makeFoilTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 512;
+  const x = c.getContext('2d'); const r = seeded(202);
+  x.fillStyle = '#a87518'; x.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 1500; i++) {
+    const px = r() * 512, py = r() * 512, w = 3 + r() * 30, h = 2 + r() * 18;
+    const light = r() > .48;
+    x.fillStyle = light ? `rgba(255,220,105,${.08 + r() * .35})` : `rgba(60,40,10,${.05 + r() * .2})`;
+    x.save(); x.translate(px, py); x.rotate(r() * Math.PI); x.fillRect(-w / 2, -h / 2, w, h); x.restore();
+  }
+  x.strokeStyle = 'rgba(255,225,135,.28)'; x.lineWidth = 1;
+  for (let i = 0; i < 100; i++) {
+    const px = r() * 512, py = r() * 512;
+    x.beginPath(); x.moveTo(px, py); x.lineTo(px + (r() - .5) * 90, py + (r() - .5) * 90); x.stroke();
+  }
+  const t = canvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 2); return t;
+}
+const foilTexture = makeFoilTexture();
+
+function makeFlagTexture() {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 320;
+  const x = c.getContext('2d');
+  x.fillStyle = '#f4f1e8'; x.fillRect(0, 0, 512, 320);
+  for (let i = 0; i < 13; i++) { x.fillStyle = i % 2 === 0 ? '#b52b35' : '#f4f1e8'; x.fillRect(0, i * 320 / 13, 512, 320 / 13 + 1); }
+  x.fillStyle = '#183b73'; x.fillRect(0, 0, 210, 320 * 7 / 13);
+  x.fillStyle = '#fff';
+  for (let row = 0; row < 9; row++) for (let col = 0; col < (row % 2 ? 5 : 6); col++) {
+    const px = 18 + col * 34 + (row % 2 ? 17 : 0), py = 15 + row * 15;
+    x.beginPath(); x.arc(px, py, 3.2, 0, Math.PI * 2); x.fill();
+  }
+  return canvasTexture(c);
+}
+const flagTexture = makeFlagTexture();
+function makeUSATexture() {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 512;
+  const x = c.getContext('2d'); x.clearRect(0, 0, 256, 512);
+  x.fillStyle = '#a52b35'; x.font = 'bold 92px Arial'; x.textAlign = 'center';
+  x.fillText('U', 128, 125); x.fillText('S', 128, 255); x.fillText('A', 128, 385);
+  return canvasTexture(c);
+}
+const usaTexture = makeUSATexture();
+
+function makeEarthTexture() {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 512;
+  const x = c.getContext('2d'); const r = seeded(303);
+  const ocean = x.createLinearGradient(0, 0, 0, 512);
+  ocean.addColorStop(0, '#164f83'); ocean.addColorStop(.5, '#0b5b9b'); ocean.addColorStop(1, '#123e70');
+  x.fillStyle = ocean; x.fillRect(0, 0, 1024, 512);
+  for (let i = 0; i < 1300; i++) { x.fillStyle = `rgba(80,160,200,${r() * .08})`; x.fillRect(r() * 1024, r() * 512, 2 + r() * 12, 1 + r() * 4); }
+  function land(points, fill) {
+    x.beginPath();
+    for (let i = 0; i < points.length; i++) {
+      const a = points[i], b = points[(i + 1) % points.length];
+      for (let j = 0; j < 5; j++) {
+        const p = j / 5, px = lerp(a[0], b[0], p) + (r() - .5) * 5, py = lerp(a[1], b[1], p) + (r() - .5) * 5;
+        if (i === 0 && j === 0) x.moveTo(px, py); else x.lineTo(px, py);
+      }
+    }
+    x.closePath(); x.fillStyle = fill; x.fill(); x.strokeStyle = 'rgba(210,220,160,.28)'; x.lineWidth = 2; x.stroke();
+    x.save(); x.clip();
+    for (let j = 0; j < 32; j++) {
+      x.fillStyle = r() > .5 ? 'rgba(50,85,55,.16)' : 'rgba(220,190,115,.14)';
+      x.beginPath(); x.ellipse(r() * 1024, r() * 512, 5 + r() * 24, 3 + r() * 13, r() * Math.PI, 0, Math.PI * 2); x.fill();
+    }
+    x.restore();
+  }
+  land([[105,112],[155,76],[220,72],[275,100],[295,137],[260,164],[238,177],[218,217],[183,207],[155,170],[119,153]], '#719566');
+  land([[218,217],[250,218],[269,246],[250,266],[232,250]], '#7e9c65');
+  land([[244,242],[282,246],[307,278],[298,322],[278,365],[260,423],[238,390],[229,337],[211,288]], '#6f9360');
+  land([[282,62],[326,48],[353,74],[337,108],[298,105]], '#d5ded0');
+  land([[470,174],[515,151],[565,161],[596,190],[580,239],[555,284],[530,343],[496,319],[475,270],[452,221]], '#a49b62');
+  land([[493,125],[548,91],[616,88],[673,105],[723,91],[790,116],[852,105],[925,145],[897,184],[835,197],[790,224],[731,214],[690,248],[643,221],[601,238],[560,193],[515,181]], '#7e9c68');
+  land([[612,238],[650,244],[674,285],[647,305],[625,275]], '#a39d64');
+  land([[780,303],[833,282],[883,302],[902,340],[867,374],[813,363],[775,337]], '#b09b62');
+  land([[0,455],[130,442],[250,459],[380,447],[510,465],[650,448],[790,459],[920,443],[1024,455],[1024,512],[0,512]], '#d5ddd4');
+  // Cloud systems are drawn, not downloaded: broad white spirals and broken bands.
+  x.globalAlpha = .52; x.fillStyle = '#f4f7f2'; x.strokeStyle = '#f4f7f2'; x.lineCap = 'round';
+  for (let i = 0; i < 180; i++) {
+    const px = r() * 1024, py = 35 + r() * 420, w = 7 + r() * 32, h = 2 + r() * 7;
+    x.beginPath(); x.ellipse(px, py, w, h, (r() - .5) * .5, 0, Math.PI * 2); x.fill();
+    if (i % 3 === 0) { x.lineWidth = 2 + r() * 4; x.beginPath(); x.moveTo(px - w, py + h); x.quadraticCurveTo(px, py - h * 2, px + w * 1.4, py + h * .2); x.stroke(); }
+  }
+  x.globalAlpha = 1;
+  return canvasTexture(c);
+}
+const earthTexture = makeEarthTexture();
+
+function makeMoonTexture() {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 512;
+  const x = c.getContext('2d'); const r = seeded(404);
+  x.fillStyle = '#8b8b88'; x.fillRect(0, 0, 1024, 512);
+  for (let i = 0; i < 9000; i++) { const g = 90 + Math.floor(r() * 90); x.fillStyle = `rgba(${g},${g},${g},.22)`; x.fillRect(r() * 1024, r() * 512, 1 + r() * 3, 1 + r() * 3); }
+  for (let i = 0; i < 320; i++) {
+    const px = r() * 1024, py = r() * 512, rad = 3 + Math.pow(r(), 2) * 42;
+    const g = x.createRadialGradient(px - rad * .2, py - rad * .2, rad * .1, px, py, rad);
+    g.addColorStop(0, 'rgba(45,45,45,.65)'); g.addColorStop(.58, 'rgba(75,75,73,.55)'); g.addColorStop(.78, 'rgba(190,190,184,.55)'); g.addColorStop(1, 'rgba(120,120,118,0)');
+    x.fillStyle = g; x.beginPath(); x.arc(px, py, rad, 0, Math.PI * 2); x.fill();
+  }
+  return canvasTexture(c);
+}
+const moonTexture = makeMoonTexture();
+
+const MAT = {
+  white: new THREE.MeshStandardMaterial({ map: rocketSkin, color: 0xffffff, roughness: .58, metalness: .12 }),
+  plainWhite: new THREE.MeshStandardMaterial({ color: 0xe4e5df, roughness: .55, metalness: .12 }),
+  black: new THREE.MeshStandardMaterial({ color: 0x101216, roughness: .62, metalness: .18 }),
+  red: new THREE.MeshStandardMaterial({ color: 0xd44a3f, emissive: 0x2a0503, emissiveIntensity: .25, roughness: .62, metalness: .18 }),
+  darkRed: new THREE.MeshStandardMaterial({ color: 0x71251f, roughness: .7, metalness: .15 }),
+  metal: new THREE.MeshStandardMaterial({ color: 0x7c8588, roughness: .36, metalness: .78 }),
+  darkMetal: new THREE.MeshStandardMaterial({ color: 0x252b30, roughness: .42, metalness: .72 }),
+  panel: new THREE.MeshStandardMaterial({ color: 0x4b5358, emissive: 0x3a4046, emissiveIntensity: .5, roughness: .62, metalness: .32, flatShading: true }),
+  grey: new THREE.MeshStandardMaterial({ color: 0x8b9294, emissive: 0x707070, emissiveIntensity: .65, roughness: .62, metalness: .28, flatShading: true }),
+  lightGrey: new THREE.MeshStandardMaterial({ color: 0xb8bcba, emissive: 0x303030, emissiveIntensity: .25, roughness: .7, metalness: .15, flatShading: true }),
+  gold: new THREE.MeshStandardMaterial({ map: foilTexture, color: 0xffe2a0, emissive: 0x8a4d00, emissiveIntensity: .65, roughness: .42, metalness: .5, flatShading: true }),
+  concrete: new THREE.MeshStandardMaterial({ color: 0x555b58, roughness: .95 }),
+  ground: new THREE.MeshStandardMaterial({ color: 0x35413a, roughness: 1 })
+};
+const unitCylinder = new THREE.CylinderGeometry(1, 1, 1, 8);
+function addMesh(parent, geometry, material, x = 0, y = 0, z = 0) {
+  const m = new THREE.Mesh(geometry, material); m.position.set(x, y, z); parent.add(m); return m;
+}
+function beam(parent, a, b, radius, material) {
+  const m = new THREE.Mesh(unitCylinder, material);
+  const direction = b.clone().sub(a); const length = direction.length();
+  m.position.copy(a).add(b).multiplyScalar(.5); m.scale.set(radius, length, radius);
+  m.quaternion.setFromUnitVectors(v3(0, 1, 0), direction.normalize()); parent.add(m); return m;
+}
+function decal(parent, texture, width, height, x, y, z, rotationY = 0) {
+  const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 });
+  const m = addMesh(parent, new THREE.PlaneGeometry(width, height), material, x, y, z); m.rotation.y = rotationY; return m;
+}
+
+function makeEngineCluster(parent, y, radius, count = 5, scale = 1) {
+  const group = new THREE.Group(); group.position.y = y; parent.add(group);
+  const flames = new THREE.Group(); group.add(flames);
+  const outerMaterial = new THREE.MeshBasicMaterial({ color: 0xff5a08, transparent: true, opacity: .82, blending: THREE.AdditiveBlending, depthWrite: false });
+  const innerMaterial = new THREE.MeshBasicMaterial({ color: 0xffe58a, transparent: true, opacity: .92, blending: THREE.AdditiveBlending, depthWrite: false });
+  const glowMaterial = new THREE.SpriteMaterial({ map: glowTexture, color: 0xff7b18, transparent: true, opacity: .65, blending: THREE.AdditiveBlending, depthWrite: false });
+  const positions = [];
+  if (count === 1) positions.push([0, 0]);
+  else {
+    positions.push([0, 0]);
+    for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4; positions.push([Math.cos(a) * radius, Math.sin(a) * radius]); }
+  }
+  for (const [px, pz] of positions) {
+    const bell = addMesh(group, new THREE.CylinderGeometry(.72 * scale, 1.18 * scale, 4 * scale, 16, 1, true), MAT.darkMetal, px, -2 * scale, pz);
+    bell.material.side = THREE.DoubleSide;
+    const outer = addMesh(flames, new THREE.ConeGeometry(1.18 * scale, 8 * scale, 12), outerMaterial, px, -4 * scale, pz); outer.rotation.z = Math.PI;
+    const inner = addMesh(flames, new THREE.ConeGeometry(.62 * scale, 6 * scale, 10), innerMaterial, px, -3 * scale, pz); inner.rotation.z = Math.PI;
+  }
+  const glow = new THREE.Sprite(glowMaterial); glow.position.set(0, -3 * scale, 0); glow.scale.set(12 * scale, 12 * scale, 1); flames.add(glow);
+  const light = new THREE.PointLight(0xff6a18, 0, 55 * scale, 2); light.position.set(0, -3 * scale, 0); group.add(light);
+  flames.visible = false;
+  return { group, flames, outerMaterial, innerMaterial, glowMaterial, light, scale };
+}
+function setFlame(cluster, intensity, length = 1) {
+  const on = intensity > .001;
+  cluster.flames.visible = on;
+  if (!on) { cluster.light.intensity = 0; return; }
+  cluster.flames.scale.set(.82 + intensity * .18, Math.max(.02, intensity * length), .82 + intensity * .18);
+  cluster.outerMaterial.opacity = .82 * intensity;
+  cluster.innerMaterial.opacity = .92 * intensity;
+  cluster.glowMaterial.opacity = .65 * intensity;
+  cluster.light.intensity = 5.5 * intensity;
+}
+
+function addRollPattern(group, radius, length, seed) {
+  const r = seeded(seed);
+  const band1 = addMesh(group, new THREE.CylinderGeometry(radius + .035, radius + .035, 1.15, 48, 1, true), MAT.black, 0, length * .82, 0);
+  band1.material.side = THREE.DoubleSide;
+  const band2 = addMesh(group, new THREE.CylinderGeometry(radius + .035, radius + .035, .75, 48, 1, true), MAT.black, 0, length * .12, 0);
+  band2.material.side = THREE.DoubleSide;
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI / 2 + (r() - .5) * .18;
+    const h = length * (.13 + r() * .08);
+    const panel = addMesh(group, new THREE.BoxGeometry(1.65, h, .13), MAT.black, Math.sin(a) * (radius + .07), length * (.28 + r() * .12), Math.cos(a) * (radius + .07));
+    panel.rotation.y = a;
+  }
+}
+function makeStage(radius, length, seed, withEngines = false, engineScale = 1) {
+  const group = new THREE.Group();
+  const body = addMesh(group, new THREE.CylinderGeometry(radius, radius, length, 48, 1, false), MAT.white, 0, length / 2, 0); body.castShadow = true;
+  addRollPattern(group, radius, length, seed);
+  const ringMat = MAT.darkMetal;
+  addMesh(group, new THREE.CylinderGeometry(radius + .08, radius + .08, .22, 48), ringMat, 0, .11, 0);
+  addMesh(group, new THREE.CylinderGeometry(radius + .08, radius + .08, .22, 48), ringMat, 0, length - .11, 0);
+  decal(group, usaTexture, 2.0, 7.5, 0, length * .25, radius + .09);
+  decal(group, flagTexture, 2.4, 1.5, 0, length * .59, radius + .09);
+  decal(group, usaTexture, 2.0, 7.5, 0, length * .25, -radius - .09, Math.PI);
+  let engines = null;
+  if (withEngines) engines = makeEngineCluster(group, 0, radius * .53, 5, engineScale);
+  group.userData.engines = engines;
+  return group;
+}
+function makeCommandModule() {
+  const group = new THREE.Group();
+  const shield = addMesh(group, new THREE.CylinderGeometry(3.05, 3.05, .65, 32), MAT.darkMetal, 0, .32, 0); shield.castShadow = true;
+  const cone = addMesh(group, new THREE.CylinderGeometry(.72, 3.0, 8, 32, 1, false), MAT.plainWhite, 0, 4.65, 0); cone.castShadow = true;
+  addMesh(group, new THREE.CylinderGeometry(.82, .82, .45, 24), MAT.metal, 0, 8.85, 0);
+  // Small dark windows and a silver docking ring make the capsule readable in silhouette.
+  for (const x of [-.72, .72]) {
+    const w = addMesh(group, new THREE.CircleGeometry(.42, 3), MAT.black, x, 6.7, 1.72); w.rotation.z = Math.PI;
+  }
+  decal(group, flagTexture, 1.5, .95, 0, 4.3, 2.45);
+  return group;
+}
+function makeEscapeTower() {
+  const group = new THREE.Group();
+  const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+  for (const [x, z] of corners) beam(group, v3(x, 0, z), v3(x * .35, 8.8, z * .35), .09, MAT.red);
+  for (let i = 1; i < 5; i++) {
+    const y = i * 2.1;
+    for (let j = 0; j < 4; j++) {
+      const a = corners[j], b = corners[(j + 1) % 4];
+      beam(group, v3(a[0], y - 2.1, a[1]), v3(b[0] * .7, y, b[1] * .7), .055, MAT.metal);
+    }
+  }
+  addMesh(group, new THREE.CylinderGeometry(.45, .7, .8, 16), MAT.darkMetal, 0, 9.1, 0);
+  addMesh(group, new THREE.ConeGeometry(.45, 1.4, 16), MAT.red, 0, 9.9, 0);
+  return group;
+}
+function makeSaturnV() {
+  const root = new THREE.Group();
+  const first = makeStage(5.05, 44, 510, true, 1);
+  const second = makeStage(4.35, 26, 520, true, .72); second.position.y = 44;
+  const third = makeStage(3.35, 18, 530, false); third.position.y = 70;
+  const command = makeCommandModule(); command.position.y = 88;
+  const escape = makeEscapeTower(); escape.position.y = 96;
+  root.add(first, second, third, command, escape);
+  root.userData = { first, second, third, command, escape };
+  return root;
+}
+
+function makeLunarModule() {
+  const root = new THREE.Group();
+  const lower = addMesh(root, new THREE.CylinderGeometry(3.25, 3.8, 4.2, 8, 1, false), MAT.gold, 0, 4.2, 0); lower.rotation.y = Math.PI / 8; lower.castShadow = true;
+  const deck = addMesh(root, new THREE.CylinderGeometry(3.45, 3.45, .35, 8), MAT.grey, 0, 6.35, 0); deck.rotation.y = Math.PI / 8;
+  const cabin = addMesh(root, new THREE.CylinderGeometry(2.15, 3.0, 4.2, 4, 1, false), MAT.grey, 0, 8.45, 0); cabin.rotation.y = Math.PI / 4; cabin.castShadow = true;
+  const roof = addMesh(root, new THREE.CylinderGeometry(1.55, 2.15, .65, 4), MAT.lightGrey, 0, 10.85, 0); roof.rotation.y = Math.PI / 4;
+  // Angular dark panels on the front face.
+  addMesh(root, new THREE.BoxGeometry(3.7, 2.7, .12), MAT.panel, 0, 8.25, 2.08);
+  function triangle(points, material, z, x, y, scale = 1) {
+    const shape = new THREE.Shape(); shape.moveTo(points[0][0] * scale, points[0][1] * scale);
+    for (let i = 1; i < points.length; i++) shape.lineTo(points[i][0] * scale, points[i][1] * scale);
+    shape.closePath();
+    const m = addMesh(root, new THREE.ShapeGeometry(shape), material, x, y, z); return m;
+  }
+  const tri = [[-.62,-.42],[.62,-.42],[0,.62]];
+  triangle(tri, MAT.lightGrey, 2.16, -.82, 8.55, 1.12);
+  triangle(tri, MAT.lightGrey, 2.16, .82, 8.55, 1.12);
+  triangle(tri, MAT.black, 2.18, -.82, 8.55, .88);
+  triangle(tri, MAT.black, 2.18, .82, 8.55, .88);
+  decal(root, flagTexture, 1.45, .9, 0, 4.55, 2.55);
+  // Four splayed legs, round foot pads, and a ladder on the front leg.
+  const dirs = [v3(.707, 0, .707), v3(-.707, 0, .707), v3(-.707, 0, -.707), v3(.707, 0, -.707)];
+  dirs.forEach((dir, index) => {
+    const attach = v3(dir.x * 2.65, 5.65, dir.z * 2.65);
+    const foot = v3(dir.x * 5.5, .35, dir.z * 5.5);
+    const leg = beam(root, attach, foot, .16, index === 0 ? MAT.gold : MAT.metal); leg.castShadow = true;
+    const mid = attach.clone().lerp(foot, .52);
+    beam(root, v3(dir.x * 2.2, 3.0, dir.z * 2.2), mid, .095, MAT.metal);
+    const pad = addMesh(root, new THREE.CylinderGeometry(.67, .67, .18, 20), MAT.metal, foot.x, .16, foot.z); pad.castShadow = true;
+    if (index === 0) {
+      const tangent = v3(dir.z, 0, -dir.x);
+      const a0 = foot.clone().addScaledVector(tangent, -.34); a0.y = .48;
+      const b0 = foot.clone().addScaledVector(tangent, .34); b0.y = .48;
+      const a1 = attach.clone().addScaledVector(tangent, -.34); a1.y = 5.45;
+      const b1 = attach.clone().addScaledVector(tangent, .34); b1.y = 5.45;
+      beam(root, a0, a1, .055, MAT.lightGrey); beam(root, b0, b1, .055, MAT.lightGrey);
+      for (let j = 1; j < 9; j++) {
+        const p = j / 9; const a = a0.clone().lerp(a1, p), b = b0.clone().lerp(b1, p); beam(root, a, b, .045, MAT.lightGrey);
+      }
+    }
+  });
+  const engine = makeEngineCluster(root, 1.55, 0, 1, .48); root.userData.engine = engine;
+  // Docking port, antennae and a small dish.
+  addMesh(root, new THREE.CylinderGeometry(.72, .72, .55, 20), MAT.darkMetal, 0, 11.35, 0);
+  beam(root, v3(-1.2, 10.8, 0), v3(-1.8, 13.1, 0), .055, MAT.metal);
+  beam(root, v3(1.1, 10.8, -.4), v3(1.8, 12.7, -.8), .055, MAT.metal);
+  const dish = addMesh(root, new THREE.SphereGeometry(.75, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), MAT.lightGrey, 1.8, 12.8, -.8); dish.rotation.x = Math.PI;
+  root.userData.lower = lower; root.userData.cabin = cabin;
+  return root;
+}
+
+// GPU point clouds keep the smoke and dust to one draw call per effect.
+const particleVertex = `
+  attribute float aSize;
+  attribute float aAlpha;
+  attribute vec3 aColor;
+  varying float vAlpha;
+  varying vec3 vColor;
+  uniform float uScale;
+  void main() {
+    vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+    gl_Position = projectionMatrix * mvPosition;
+    gl_PointSize = clamp(aSize * (uScale / max(1.0, -mvPosition.z)), 1.0, 256.0);
+    vAlpha = aAlpha; vColor = aColor;
+  }`;
+const particleFragment = `
+  uniform sampler2D uMap;
+  varying float vAlpha;
+  varying vec3 vColor;
+  void main() {
+    vec4 tex = texture2D(uMap, gl_PointCoord);
+    float alpha = tex.a * vAlpha;
+    if (alpha < .008) discard;
+    gl_FragColor = vec4(vColor, alpha);
+  }`;
+const particleFields = [];
+class ParticleField {
+  constructor(max, texture, additive = false) {
+    this.max = max; this.positions = new Float32Array(max * 3); this.colors = new Float32Array(max * 3);
+    this.sizes = new Float32Array(max); this.alphas = new Float32Array(max);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(this.positions, 3));
+    geometry.setAttribute('aColor', new THREE.BufferAttribute(this.colors, 3));
+    geometry.setAttribute('aSize', new THREE.BufferAttribute(this.sizes, 1));
+    geometry.setAttribute('aAlpha', new THREE.BufferAttribute(this.alphas, 1));
+    this.material = new THREE.ShaderMaterial({
+      uniforms: { uMap: { value: texture }, uScale: { value: 1000 } },
+      vertexShader: particleVertex, fragmentShader: particleFragment,
+      transparent: true, depthWrite: false, depthTest: true,
+      blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending
+    });
+    this.points = new THREE.Points(geometry, this.material); this.points.frustumCulled = false; particleFields.push(this);
+  }
+  set(i, x, y, z, size, alpha, color = [1, 1, 1]) {
+    const p = i * 3; this.positions[p] = x; this.positions[p + 1] = y; this.positions[p + 2] = z;
+    this.colors[p] = color[0]; this.colors[p + 1] = color[1]; this.colors[p + 2] = color[2];
+    this.sizes[i] = size; this.alphas[i] = alpha;
+  }
+  clear() { this.alphas.fill(0); }
+  commit() {
+    for (const name of ['position', 'aColor', 'aSize', 'aAlpha']) this.points.geometry.attributes[name].needsUpdate = true;
+  }
+}
+
+function makeSky() {
+  const material = new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false,
+    uniforms: { uNight: { value: 0 } },
+    vertexShader: `varying vec3 vPos; void main(){ vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+    fragmentShader: `
+      varying vec3 vPos; uniform float uNight;
+      void main(){
+        vec3 d = normalize(vPos); float h = d.y;
+        vec3 dawnLow = vec3(.72,.43,.39); vec3 dawnHigh = vec3(.12,.25,.46);
+        vec3 nightLow = vec3(.015,.025,.055); vec3 nightHigh = vec3(0.0,0.0,.008);
+        vec3 low = mix(dawnLow,nightLow,uNight); vec3 high = mix(dawnHigh,nightHigh,uNight);
+        vec3 col = mix(low,high,smoothstep(-.12,.72,h));
+        float sun = pow(max(dot(d,normalize(vec3(-.65,.16,-.75))),0.0),38.0);
+        col += vec3(1.0,.48,.22) * sun * (1.0-uNight) * .65;
+        gl_FragColor = vec4(col,1.0);
+      }`
+  });
+  return new THREE.Mesh(new THREE.SphereGeometry(600, 32, 16), material);
+}
+function makeEarth(radius) {
+  const group = new THREE.Group();
+  const material = new THREE.MeshStandardMaterial({ map: earthTexture, roughness: .72, metalness: .05, emissive: 0xffffff, emissiveMap: earthTexture, emissiveIntensity: .55 });
+  const sphere = addMesh(group, new THREE.SphereGeometry(radius, 48, 24), material);
+  const atmosphere = new THREE.Mesh(new THREE.SphereGeometry(radius * 1.035, 48, 24), new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.FrontSide,
+    vertexShader: `varying vec3 vN; varying vec3 vP; void main(){ vN=normalize(normalMatrix*normal); vec4 p=modelViewMatrix*vec4(position,1.0); vP=p.xyz; gl_Position=projectionMatrix*p; }`,
+    fragmentShader: `varying vec3 vN; varying vec3 vP; void main(){ float rim=pow(1.0-abs(dot(normalize(vN),normalize(-vP))),3.2); gl_FragColor=vec4(.12,.52,1.0,rim*.72); }`
+  }));
+  group.add(atmosphere); group.userData.sphere = sphere; return group;
+}
+
+// THE PAD
+ const padScene = new THREE.Scene();
+ const padCamera = makeCamera(55);
+ const padSky = makeSky(); padScene.add(padSky);
+ padScene.add(new THREE.HemisphereLight(0xb8c9e8, 0x493b32, 1.35));
+ const padSun = new THREE.DirectionalLight(0xffc39b, 3.0); padSun.position.set(-55, 65, 35); padScene.add(padSun);
+ const padGround = addMesh(padScene, new THREE.PlaneGeometry(1000, 1000), MAT.ground, 0, -0.05, 0); padGround.rotation.x = -Math.PI / 2; padGround.receiveShadow = true;
+ const launcher = addMesh(padScene, new THREE.BoxGeometry(34, 4, 25), MAT.concrete, 0, 2, 0); launcher.receiveShadow = true;
+ addMesh(padScene, new THREE.BoxGeometry(28, .5, 19), MAT.darkMetal, 0, 4.15, 0);
+ addMesh(padScene, new THREE.BoxGeometry(9, 1.2, 13), MAT.black, 0, .6, 0);
+ function buildTower(x, z, height, material, scale = 1) {
+  const g = new THREE.Group(); g.position.set(x, 4, z); g.scale.setScalar(scale); padScene.add(g);
+  const w = 8, d = 8, levels = 7;
+  const corners = [[-w/2,-d/2],[w/2,-d/2],[w/2,d/2],[-w/2,d/2]];
+  for (const [cx, cz] of corners) beam(g, v3(cx,0,cz), v3(cx,height,cz), .25, material);
+  for (let j = 0; j < levels; j++) {
+    const y0 = j * height / levels, y1 = (j + 1) * height / levels;
+    for (let k = 0; k < 4; k++) {
+      const a = corners[k], b = corners[(k+1)%4];
+      beam(g, v3(a[0],y0,a[1]), v3(b[0],y0,b[1]), .13, material);
+      beam(g, v3(a[0],y0,a[1]), v3(b[0],y1,b[1]), .12, material);
+      if (j % 2 === 0) beam(g, v3(b[0],y0,b[1]), v3(a[0],y1,a[1]), .1, material);
+    }
+    const platform = addMesh(g, new THREE.BoxGeometry(w + 1, .22, d + 1), MAT.darkMetal, 0, y0, 0); platform.receiveShadow = true;
+  }
+  for (const y of [34, 59, 84]) {
+    beam(g, v3(w/2,y,0), v3(14,y,0), .22, material);
+    beam(g, v3(w/2,y+2,0), v3(14,y,0), .12, MAT.metal);
+    addMesh(g, new THREE.BoxGeometry(2.2, 1.1, 3), MAT.darkMetal, 13.5, y, 0);
+  }
+  beam(g, v3(0,height,0), v3(0,height+13,0), .12, MAT.metal);
+  beam(g, v3(0,height+3,0), v3(10,height+3,0), .18, material);
+  return g;
+ }
+ buildTower(-13, 0, 100, MAT.red);
+ const serviceTower = buildTower(22, -9, 76, MAT.metal, .82); serviceTower.rotation.y = Math.PI;
+ const padRocket = makeSaturnV(); padRocket.position.set(0, 5, 0); padScene.add(padRocket);
+  const vapour = new ParticleField(64, smokeTexture);
+  const padSmoke = new ParticleField(170, smokeTexture);
+  const padFire = new ParticleField(90, glowTexture, false);
+  const fireGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture, color: 0xff4a08, transparent: true, opacity: 0, blending: THREE.NormalBlending, depthWrite: false }));
+  fireGlow.position.set(0, 5, 0); fireGlow.scale.set(24, 14, 1); fireGlow.visible = false; padScene.add(fireGlow);
+  const vapourParams = [], smokeParams = [], fireParams = [];
+ { const r = seeded(606); for (let i = 0; i < 64; i++) vapourParams.push({ tank: [18, 42, 73][i % 3], a: r() * Math.PI * 2, speed: 1 + r() * 4, life: 4 + r() * 5, offset: r() * 9, size: 3 + r() * 7 }); }
+ { const r = seeded(607); for (let i = 0; i < 170; i++) smokeParams.push({ a: r() * Math.PI * 2, speed: 8 + r() * 20, birth: 8 + r() * .8, life: 5 + r() * 5, size: 10 + r() * 16, lift: 1 + r() * 3 }); }
+ { const r = seeded(608); for (let i = 0; i < 90; i++) fireParams.push({ a: r() * Math.PI * 2, speed: 6 + r() * 18, birth: 8 + r() * .9, life: 1.8 + r() * 3, size: 4 + r() * 8 }); }
+ padScene.add(vapour.points, padSmoke.points, padFire.points);
+
+// STAGING
+ const stageScene = new THREE.Scene(); stageScene.background = new THREE.Color(0x000000);
+ const stageCamera = makeCamera(55);
+ stageScene.add(new THREE.AmbientLight(0x9aa7bd, .8));
+ const stageSun = new THREE.DirectionalLight(0xfff1d5, 3.8); stageSun.position.set(-60, 80, 45); stageScene.add(stageSun);
+ const stageEarth = makeEarth(80); stageEarth.position.set(0, -120, -135); stageScene.add(stageEarth);
+ const stageRocket = makeSaturnV(); stageRocket.position.y = 25; stageScene.add(stageRocket);
+
+// THE CROSSING
+ const crossScene = new THREE.Scene(); crossScene.background = new THREE.Color(0x000000);
+ const crossCamera = makeCamera(48); crossCamera.position.set(0, 12, 100); crossCamera.lookAt(0, 5, 0);
+ crossScene.add(new THREE.AmbientLight(0xb5c5e0, .55));
+ const crossSun = new THREE.DirectionalLight(0xfff0d8, 2.4); crossSun.position.set(-40, 60, 70); crossScene.add(crossSun);
+ const crossEarth = makeEarth(26); crossEarth.position.set(-55, 20, -100); crossScene.add(crossEarth);
+ const crossMoon = new THREE.Group();
+ addMesh(crossMoon, new THREE.SphereGeometry(21, 48, 24), new THREE.MeshStandardMaterial({ map: moonTexture, roughness: 1, color: 0xdddddd, emissive: 0x222222, emissiveIntensity: .2 }));
+ crossMoon.position.set(58, -4, -105); crossScene.add(crossMoon);
+ const docked = new THREE.Group(); docked.scale.setScalar(2.4); crossScene.add(docked);
+ const crossCM = makeCommandModule(); crossCM.rotation.z = -Math.PI / 2; crossCM.position.x = -4; docked.add(crossCM);
+ const crossLM = makeLunarModule(); crossLM.rotation.z = Math.PI / 2; crossLM.scale.setScalar(.65); crossLM.position.x = 7; docked.add(crossLM);
+ addMesh(docked, new THREE.CylinderGeometry(1.05, 1.05, 1.8, 24), MAT.metal, -.2, 0, 0).rotation.z = Math.PI / 2;
+
+// THE MOON — a height field with 260 individually seeded craters.
+ function makeCraters() {
+  const r = seeded(707), craters = [];
+  for (let i = 0; i < 260; i++) {
+    const x = (r() - .5) * 176, z = (r() - .5) * 176;
+    const radius = 1.2 + Math.pow(r(), 2) * 10.5;
+    craters.push({ x, z, radius, depth: .25 + r() * 1.8, rim: .12 + r() * .65 });
+  }
+  return craters;
+ }
+ const craters = makeCraters();
+ function moonHeight(x, z) {
+  const center = smooth(3, 15, Math.hypot(x, z));
+  let h = (Math.sin(x * .19) + Math.cos(z * .16) + Math.sin((x + z) * .07)) * .08 * center;
+  for (const c of craters) {
+    const dx = x - c.x, dz = z - c.z, d = Math.hypot(dx, dz);
+    if (d > c.radius * 1.45) continue;
+    const q = d / c.radius;
+    let contribution = q < 1 ? -c.depth * (1 - q * q) : 0;
+    contribution += c.rim * Math.exp(-Math.pow((q - 1) / .17, 2));
+    h += contribution * center;
+  }
+  return h;
+ }
+ const moonScene = new THREE.Scene(); moonScene.background = new THREE.Color(0x000000);
+ const moonCamera = makeCamera(50);
+ moonScene.add(new THREE.AmbientLight(0x8996b0, .62));
+ const moonSun = new THREE.DirectionalLight(0xfff4df, 2.2); moonSun.position.set(-35, 24, 18); moonSun.target.position.set(0, 0, 0); moonScene.add(moonSun, moonSun.target);
+ moonSun.castShadow = true; moonSun.shadow.mapSize.set(2048, 2048); moonSun.shadow.camera.left = -70; moonSun.shadow.camera.right = 70; moonSun.shadow.camera.top = 70; moonSun.shadow.camera.bottom = -70; moonSun.shadow.camera.near = .5; moonSun.shadow.camera.far = 220; moonSun.shadow.bias = -.0004;
+ function craterTint(x, z) {
+  let tint = 0;
+  for (const c of craters) {
+    const d = Math.hypot(x - c.x, z - c.z), q = d / c.radius;
+    if (q > 1.35) continue;
+    if (q < 1) tint -= .09 * (1 - q);
+    tint += .075 * Math.exp(-Math.pow((q - 1) / .17, 2));
+  }
+  return tint;
+ }
+ const terrainGeometry = new THREE.PlaneGeometry(180, 180, 120, 120); terrainGeometry.rotateX(-Math.PI / 2);
+ { const p = terrainGeometry.attributes.position, colors = []; for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), h = moonHeight(x, z); p.setY(i, h); const n = .31 + .055 * Math.sin(x * .31 + z * .17) + clamp(h * .02, -.04, .04) + craterTint(x, z); colors.push(n, n * .99, n * .97); } terrainGeometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3)); terrainGeometry.computeVertexNormals(); }
+ const terrain = addMesh(moonScene, terrainGeometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 })); terrain.receiveShadow = true;
+ const rockGeometry = new THREE.DodecahedronGeometry(1, 0), rockMaterial = new THREE.MeshStandardMaterial({ color: 0x777773, roughness: 1, flatShading: true });
+ const rocks = new THREE.InstancedMesh(rockGeometry, rockMaterial, 130); const rockMatrix = new THREE.Matrix4(), rockQ = new THREE.Quaternion(), rockScale = new THREE.Vector3(), rockPos = new THREE.Vector3();
+ { const r = seeded(708); for (let i = 0; i < 130; i++) { const x = (r() - .5) * 145, z = (r() - .5) * 145, s = .12 + Math.pow(r(), 2) * .75; rockPos.set(x, moonHeight(x, z) + s * .35, z); rockQ.setFromEuler(new THREE.Euler(r() * 3, r() * 3, r() * 3)); rockScale.set(s, s * (.5 + r()), s); rockMatrix.compose(rockPos, rockQ, rockScale); rocks.setMatrixAt(i, rockMatrix); } rocks.instanceMatrix.needsUpdate = true; }
+ moonScene.add(rocks);
+ const moonLander = makeLunarModule(); moonScene.add(moonLander);
+ const shadowBlob = addMesh(moonScene, new THREE.CircleGeometry(1, 32), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: .25, depthWrite: false }), 0, .09, 0); shadowBlob.rotation.x = -Math.PI / 2;
+ const dust = new ParticleField(140, smokeTexture); moonScene.add(dust.points);
+ const dustParams = []; { const r = seeded(709); for (let i = 0; i < 140; i++) dustParams.push({ a: r() * Math.PI * 2, speed: 10 + r() * 16, birth: 44 + r() * .8, life: 4 + r() * 2, size: 1.0 + r() * 2.0, lift: .05 + r() * .12 }); }
+ const moonFlag = new THREE.Group(); moonFlag.position.set(7, 0, 3); moonScene.add(moonFlag);
+ const flagPoleMaterial = new THREE.MeshBasicMaterial({ color: 0xd8d8d0 });
+ addMesh(moonFlag, new THREE.CylinderGeometry(.075, .075, 7.2, 12), flagPoleMaterial, 0, 3.6, 0);
+ beam(moonFlag, v3(0,7.05,0), v3(4.2,7.05,0), .055, flagPoleMaterial);
+ const flagGeometry = new THREE.PlaneGeometry(4, 2.35, 20, 8);
+ const flagMesh = addMesh(moonFlag, flagGeometry, new THREE.MeshBasicMaterial({ map: flagTexture, side: THREE.DoubleSide }), 2.05, 5.85, 0); flagMesh.castShadow = true;
+ const moonEarth = makeEarth(6); moonScene.add(moonEarth);
+
+// Update every scene from absolute time. No particle or camera state is integrated between frames.
+function updatePad(t) {
+  const rise = t < 9 ? 0 : t < 14 ? 4.2 * (t - 9) * (t - 9) : 105 + 24 * (t - 14) + 4 * (t - 14) * (t - 14);
+  padRocket.position.y = 5 + rise;
+  setFlame(padRocket.userData.first.userData.engines, t >= 8 ? clamp((t - 8) / .35) : 0, 1.8);
+  padSky.material.uniforms.uNight.value = smooth(90, 245, rise);
+  const follow = smooth(9, 14, t), high = smooth(14, 18, t), shake = t >= 8 && t < 14 ? 1 - (t - 8) / 6 : 0;
+  const sx = (Math.sin(t * 43.7) * .72 + Math.sin(t * 71.3) * .28) * shake;
+  const sy = (Math.sin(t * 57.1 + 1.7) * .55 + Math.cos(t * 83.7) * .25) * shake;
+  const sz = Math.cos(t * 49.3 + .4) * .55 * shake;
+  let px = lerp(48, 70, follow), py = lerp(6, 45, follow), pz = lerp(100, 210, follow), targetY = lerp(55, 110, follow);
+  px = lerp(px, 48, high); py = lerp(py, rise * .65, high); pz = lerp(pz, 100, high); targetY = lerp(targetY, 5 + rise + 50, high);
+  padCamera.position.set(px + sx, py + sy, pz + sz);
+  padCamera.lookAt(sx * .25, targetY + sy * .25, 0);
+  vapour.clear();
+  for (let i = 0; i < vapourParams.length; i++) {
+    const p = vapourParams[i], age = (t + p.offset) % p.life, a = p.a + age * .12;
+    const radial = 4.8 + age * p.speed;
+    vapour.set(i, Math.cos(a) * radial, 5 + p.tank + age * 1.1 + Math.sin(a * 3) * .6, Math.sin(a) * radial, p.size + age * .8, .34 * (1 - age / p.life) * (t < 9 ? 1 : .45), [.86,.89,.91]);
+  }
+  vapour.commit();
+  padSmoke.clear();
+  for (let i = 0; i < smokeParams.length; i++) {
+    const p = smokeParams[i], age = t - p.birth;
+    if (age <= 0 || age >= p.life) continue;
+    const d = 3 + p.speed * age + age * age * .65, a = p.a + age * .08;
+    const alpha = .82 * clamp(age * 2) * (1 - age / p.life);
+    padSmoke.set(i, Math.cos(a) * d, 4 + age * p.lift + Math.sin(a * 4) * 1.2, Math.sin(a) * d, p.size + age * 1.7, alpha, [.66 + .15 * (1-age/p.life),.67 + .15 * (1-age/p.life),.68 + .15 * (1-age/p.life)]);
+  }
+  padSmoke.commit();
+  padFire.clear();
+  if (t >= 8 && t < 16) {
+    for (let i = 0; i < fireParams.length; i++) {
+      const p = fireParams[i], age = t - p.birth;
+      if (age <= 0 || age >= p.life) continue;
+      const d = 2 + p.speed * age, a = p.a + age * .15;
+      padFire.set(i, Math.cos(a) * d, 4 + age * 2.5, Math.sin(a) * d, p.size + age * 2, .65 * clamp(age * 4) * (1 - age / p.life), [1,.18 + .25 * (1 - age / p.life),.005]);
+    }
+  }
+  padFire.commit();
+  fireGlow.visible = t >= 8 && t < 15;
+  fireGlow.material.opacity = fireGlow.visible ? .32 * clamp((t - 8) / .2) * (1 - smooth(12, 15, t)) : 0;
+  fireGlow.scale.set(24 + Math.max(0, t - 8) * 2, 14 + Math.max(0, t - 8), 1);
+}
+function updateStaging(t) {
+  const u = stageRocket.userData, after = Math.max(0, t - 21), fall = after * after * 3, lift = after * 2.5;
+  u.first.position.set(-after * .8, -fall, 0); u.first.rotation.set(after * .045, 0, after * .085);
+  u.second.position.y = 44 + lift; u.third.position.y = 70 + lift; u.command.position.y = 88 + lift; u.escape.position.y = 96 + lift;
+  setFlame(u.first.userData.engines, t >= 18 && t < 20 ? 1 : 0, 1.6);
+  setFlame(u.second.userData.engines, t >= 23 ? clamp((t - 23) / .3) : 0, 1.8);
+  stageCamera.position.set(92, 78 - fall * .08, 160 + fall * .35);
+  stageCamera.lookAt(0, 50 - fall * .18 + lift * .35, 0);
+}
+function updateCrossing(t) {
+  const p = clamp((t - 27) / 9);
+  docked.position.set(lerp(-58, 58, p), 5 + Math.sin(p * Math.PI) * 2, 0);
+  docked.rotation.z = Math.sin(p * Math.PI * 2) * .075;
+  docked.rotation.y = -.18 + Math.sin(p * Math.PI) * .04;
+  crossEarth.scale.setScalar(lerp(1.3, .5, p)); crossMoon.scale.setScalar(lerp(.45, 1.6, p));
+  crossEarth.rotation.y = p * .35; crossMoon.rotation.y = -p * .5;
+}
+function updateDust(t) {
+  dust.clear();
+  if (t >= 44 && t < 50) {
+    for (let i = 0; i < dustParams.length; i++) {
+      const p = dustParams[i], age = t - p.birth;
+      if (age <= 0 || age >= p.life) continue;
+      const d = age * p.speed, x = Math.cos(p.a) * d, z = Math.sin(p.a) * d;
+      const y = moonHeight(x, z) + .15 + age * p.lift;
+      const fade = t > 48.5 ? clamp((50 - t) / 1.5) : 1;
+      const alpha = .65 * clamp(age * 3) * (1 - age / p.life) * fade;
+      dust.set(i, x, y, z, p.size + age * .2, alpha, [.60,.57,.51]);
+    }
+  }
+  dust.commit();
+}
+function updateMoon(t) {
+  const descending = t < 50;
+  const p = clamp((t - 36) / 12), altitude = descending ? 30 * (1 - smooth(0, 1, p)) : 0;
+  moonLander.position.set(0, altitude, 0); moonLander.rotation.y = descending ? .12 * Math.sin(p * Math.PI) : 0;
+  setFlame(moonLander.userData.engine, descending && t >= 36 && t < 48 ? 1 : 0, 1.15);
+  moonFlag.visible = !descending; moonEarth.visible = !descending;
+  updateDust(t);
+  if (descending) {
+    moonCamera.position.set(23 - 5 * p, 12 + altitude * .22, 34 - 8 * p);
+    moonCamera.lookAt(0, 3 + altitude * .65, 0);
+    shadowBlob.visible = true; shadowBlob.position.set(altitude * .42, .09, altitude * .2);
+    const s = 3 + altitude * .16; shadowBlob.scale.set(s, s, s);
+    shadowBlob.material.opacity = .04 + .18 * (1 - altitude / 30);
+  } else {
+    const a = -Math.PI / 2 + Math.PI * clamp((t - 50) / 10);
+    moonCamera.position.set(Math.cos(a) * 25, 11, Math.sin(a) * 25); moonCamera.lookAt(0, 4, 0);
+    shadowBlob.visible = false;
+    moonFlag.rotation.y = Math.atan2(moonCamera.position.x - moonFlag.position.x, moonCamera.position.z - moonFlag.position.z);
+    const fp = flagGeometry.attributes.position;
+    for (let i = 0; i < fp.count; i++) { const x = fp.getX(i); fp.setZ(i, Math.sin(x * 2.1 + t * 1.7) * .11 * (x + 2) / 4); }
+    fp.needsUpdate = true; flagGeometry.computeVertexNormals();
+    const offset = v3(-18, 14, -60).applyQuaternion(moonCamera.quaternion); moonEarth.position.copy(moonCamera.position).add(offset);
+    moonEarth.rotation.y = t * .025;
+  }
+}
+
+const activeScenes = { pad: { scene: padScene, camera: padCamera }, stage: { scene: stageScene, camera: stageCamera }, cross: { scene: crossScene, camera: crossCamera }, moon: { scene: moonScene, camera: moonCamera } };
+let clockTime = 0, playing = false, filmStarted = false, baseTime = 0, baseWall = 0;
+function shotAt(t) { return SHOTS.find(s => t >= s.start && t < s.end) || SHOTS[SHOTS.length - 1]; }
+function updateUI(t) {
+  const shot = shotAt(t), local = t - shot.start;
+  titleEl.textContent = shot.name; titleEl.style.opacity = local < 3 ? '1' : '0';
+  countdownEl.style.opacity = shot.name === 'THE PAD' ? '1' : '0';
+  if (shot.name === 'THE PAD') countdownEl.textContent = String(Math.max(1, Math.ceil(8 - t)));
+  fadeEl.style.opacity = String(clamp((t - 58) / 2));
+  progressFill.style.width = `${clamp(t / DURATION) * 100}%`;
+  progressEl.setAttribute('aria-valuenow', t.toFixed(2));
+  replayEl.style.display = t >= 60 && filmStarted ? 'flex' : 'none';
+}
+function renderFrame(t) {
+  clockTime = t;
+  updatePad(t); updateStaging(t); updateCrossing(t); updateMoon(t);
+  const shot = shotAt(t);
+  const active = shot.name === 'THE PAD' || shot.name === 'LIFT-OFF' ? activeScenes.pad : shot.name === 'STAGING' ? activeScenes.stage : shot.name === 'THE CROSSING' ? activeScenes.cross : activeScenes.moon;
+  const h = renderer.domElement.height;
+  for (const field of particleFields) field.material.uniforms.uScale.value = h / (2 * Math.tan(active.camera.fov * Math.PI / 360));
+  renderer.render(active.scene, active.camera);
+  updateUI(t);
+}
+
+// Web Audio is synthesized from a seeded noise buffer and oscillators; no recordings.
+class FilmAudio {
+  constructor() { this.ctx = null; this.master = null; this.voices = []; this.nodes = []; this.noiseBuffer = null; }
+  ensure() {
+    try {
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
+        this.ctx = new AC(); this.master = this.ctx.createGain(); this.master.gain.value = .72; this.master.connect(this.ctx.destination);
+        const length = Math.floor(this.ctx.sampleRate * 2), buffer = this.ctx.createBuffer(1, length, this.ctx.sampleRate), data = buffer.getChannelData(0), r = seeded(808);
+        let last = 0; for (let i = 0; i < length; i++) { const white = r() * 2 - 1; last = last * .86 + white * .14; data[i] = last * .8; } this.noiseBuffer = buffer;
+      }
+      if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+      return this.ctx;
+    } catch (_) { return null; }
+  }
+  stop() {
+    for (const n of this.voices) { try { n.stop(); } catch (_) {} }
+    for (const n of this.nodes) { try { n.disconnect(); } catch (_) {} }
+    this.voices = []; this.nodes = []; this.master = null;
+  }
+  noise() { const n = this.ctx.createBufferSource(); n.buffer = this.noiseBuffer; n.loop = true; this.voices.push(n); this.nodes.push(n); return n; }
+  osc(freq, type = 'sine') { const n = this.ctx.createOscillator(); n.type = type; n.frequency.value = freq; this.voices.push(n); this.nodes.push(n); return n; }
+  gain(value = 0) { const n = this.ctx.createGain(); n.gain.value = value; this.nodes.push(n); return n; }
+  filter(type, freq, q = 1) { const n = this.ctx.createBiquadFilter(); n.type = type; n.frequency.value = freq; n.Q.value = q; this.nodes.push(n); return n; }
+  envelope(param, points, t, now) {
+    function sample(at) {
+      if (at <= points[0][0]) return points[0][1];
+      for (let i = 1; i < points.length; i++) if (at <= points[i][0]) { const a = points[i-1], b = points[i], p = clamp((at-a[0])/(b[0]-a[0])); return lerp(a[1],b[1],p); }
+      return points[points.length-1][1];
+    }
+    param.setValueAtTime(sample(t), now);
+    for (let i = 1; i < points.length; i++) { const [time, value] = points[i]; if (time > t + .0001) param.linearRampToValueAtTime(value, now + time - t); }
+  }
+  startAt(t) {
+    this.stop(); const ctx = this.ensure(); if (!ctx) return;
+    const now = ctx.currentTime + .025;
+    this.master = this.gain(.72); this.master.connect(ctx.destination);
+    const at = seconds => now + Math.max(0, seconds - t);
+    // Pad rumble and the launch roar share a looped, filtered noise source.
+    if (t < 18) {
+      const source = this.noise();
+      const low = this.filter('lowpass', 105, .7), rumbleGain = this.gain();
+      source.connect(low); low.connect(rumbleGain); rumbleGain.connect(this.master);
+      this.envelope(rumbleGain.gain, [[0,0],[.8,.12],[7.8,.12],[8.5,.045],[18,0]], t, now);
+      const roar = this.filter('bandpass', 240, .55), roarGain = this.gain();
+      source.connect(roar); roar.connect(roarGain); roarGain.connect(this.master);
+      this.envelope(roarGain.gain, [[0,0],[8,0],[8.25,.52],[14,.42],[18,0]], t, now);
+      const rumbleOsc = this.osc(42), rumbleOscGain = this.gain(); rumbleOsc.connect(rumbleOscGain); rumbleOscGain.connect(this.master);
+      this.envelope(rumbleOscGain.gain, [[0,0],[.8,.055],[7.8,.055],[8.5,.018],[18,0]], t, now);
+      source.start(now); rumbleOsc.start(now); source.stop(at(18)); rumbleOsc.stop(at(18));
+    }
+    // A short, low thud marks stage separation.
+    if (t <= 21) {
+      const when = at(21), thud = this.osc(95), thudGain = this.gain(); thud.connect(thudGain); thudGain.connect(this.master);
+      thud.frequency.setValueAtTime(95, when); thud.frequency.exponentialRampToValueAtTime(34, when + .38);
+      thudGain.gain.setValueAtTime(0, when); thudGain.gain.linearRampToValueAtTime(.48, when + .018); thudGain.gain.exponentialRampToValueAtTime(.001, when + .72);
+      thud.start(when); thud.stop(when + .8);
+    }
+    // Descent hiss has a hard off at 48.0 seconds.
+    if (t < 48) {
+      const source = this.noise(), hiss = this.filter('bandpass', 1700, .45), hissGain = this.gain();
+      source.connect(hiss); hiss.connect(hissGain); hissGain.connect(this.master);
+      this.envelope(hissGain.gain, [[0,0],[36,0],[36.05,.085],[47.999,.085],[48,0]], t, now);
+      source.start(now); source.stop(at(48));
+    }
+    // One quiet, held chord after touchdown.
+    if (t < 60) {
+      const chordGain = this.gain(); chordGain.connect(this.master);
+      this.envelope(chordGain.gain, [[0,0],[50,0],[50.8,.035],[59.5,.035],[60,0]], t, now);
+      for (const [f, type] of [[110,'sine'],[164.81,'triangle'],[220,'sine']]) { const o = this.osc(f, type); o.connect(chordGain); o.start(now); o.stop(at(60)); }
+    }
+  }
+}
+const audio = new FilmAudio();
+function activate() { filmStarted = true; document.body.classList.add('started'); launchEl.style.display = 'none'; replayEl.style.display = 'none'; }
+function startFilm(t = 0) {
+  activate(); clockTime = t; baseTime = t; baseWall = performance.now(); playing = t < 60;
+  if (t < 60) audio.startAt(t); else audio.stop();
+  renderFrame(t);
+}
+function seekFilm(seconds) {
+  const t = clamp(Number(seconds) || 0, 0, DURATION); playing = false; activate(); audio.stop(); renderFrame(t);
+}
+function progressSeek(event) {
+  const rect = progressEl.getBoundingClientRect(); if (!rect.width) return;
+  const t = clamp((event.clientX - rect.left) / rect.width) * DURATION; startFilm(t);
+}
+document.getElementById('launch-button').addEventListener('click', () => startFilm(0));
+document.getElementById('replay-button').addEventListener('click', () => startFilm(0));
+progressEl.addEventListener('pointerdown', progressSeek);
+window.film = {
+  seek(seconds) { seekFilm(seconds); },
+  time() { if (playing) clockTime = Math.min(DURATION, baseTime + (performance.now() - baseWall) / 1000); return clockTime; }
+};
+
+function resize() {
+  const w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight);
+  let pw = Math.min(w, h * ASPECT), ph = pw / ASPECT;
+  if (ph > h) { ph = h; pw = ph * ASPECT; }
+  shell.style.width = `${pw}px`; shell.style.height = `${ph}px`; shell.style.left = `${(w-pw)/2}px`; shell.style.top = `${(h-ph)/2}px`;
+  renderer.setSize(Math.max(1, Math.round(pw)), Math.max(1, Math.round(ph)), false);
+  for (const camera of [padCamera, stageCamera, crossCamera, moonCamera]) { camera.aspect = ASPECT; camera.updateProjectionMatrix(); }
+  renderFrame(clockTime);
+}
+window.addEventListener('resize', resize);
+resize();
+function frame(now) {
+  if (playing) {
+    const next = Math.min(DURATION, baseTime + (now - baseWall) / 1000);
+    if (next !== clockTime) renderFrame(next);
+    if (next >= DURATION) { playing = false; audio.stop(); updateUI(DURATION); }
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

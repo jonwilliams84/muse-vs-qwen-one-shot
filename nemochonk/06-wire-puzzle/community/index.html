@@ -1,0 +1,1540 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Wire Router</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #070b12;
+    --panel: #0d1420;
+    --line: #233247;
+    --text: #dce8f5;
+    --muted: #71839a;
+    --accent: #6ee7f2;
+  }
+  * { box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+  body {
+    background: radial-gradient(circle at 50% 35%, #101c2a 0, var(--bg) 58%);
+    color: var(--text);
+    font: 12px/1.35 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    letter-spacing: .04em;
+  }
+  button, select { font: inherit; }
+  .app {
+    height: 100%;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    padding: 14px 18px 10px;
+    gap: 10px;
+  }
+  header, .controls, footer { flex: none; }
+  header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 25px;
+  }
+  .brand { color: var(--accent); font-weight: 700; letter-spacing: .18em; }
+  .readout { text-align: right; min-width: 0; }
+  #status { color: var(--text); font-weight: 700; letter-spacing: .12em; }
+  #metrics { color: var(--muted); font-size: 11px; white-space: nowrap; }
+  .controls {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+  button, select {
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: var(--panel);
+    color: var(--text);
+    padding: 7px 11px;
+    cursor: pointer;
+    outline: none;
+  }
+  button:hover, select:hover, button:focus-visible, select:focus-visible {
+    border-color: var(--accent);
+    color: #fff;
+  }
+  button:active { transform: translateY(1px); }
+  #route { border-color: #287b87; color: var(--accent); }
+  .size-label { color: var(--muted); padding: 0 2px; }
+  select { padding: 6px 8px; }
+  #board-wrap {
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  canvas {
+    display: block;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    border: 1px solid #1b2b3d;
+    border-radius: 5px;
+    background: rgba(7, 14, 23, .78);
+    box-shadow: 0 0 35px rgba(0, 0, 0, .28);
+  }
+  footer {
+    color: var(--muted);
+    text-align: center;
+    font-size: 10px;
+    min-height: 14px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  @media (max-width: 520px) {
+    .app { padding: 9px 8px 7px; gap: 7px; }
+    header { min-height: 21px; }
+    .brand { font-size: 11px; }
+    button, select { padding: 6px 8px; }
+    footer { font-size: 9px; }
+  }
+  @media (max-height: 480px) {
+    .app { padding-top: 6px; padding-bottom: 5px; gap: 5px; }
+    header { min-height: 18px; }
+    footer { display: none; }
+    button, select { padding-top: 4px; padding-bottom: 4px; }
+  }
+</style>
+</head>
+<body>
+<main class="app">
+  <header>
+    <div class="brand">WIRE / ROUTER</div>
+    <div class="readout">
+      <div id="status">READY</div>
+      <div id="metrics"></div>
+    </div>
+  </header>
+  <section class="controls" aria-label="Puzzle controls">
+    <button id="route" type="button">ROUTE ALL</button>
+    <button id="new-board" type="button">NEW BOARD</button>
+    <label class="size-label" for="size">SIZE
+      <select id="size" aria-label="Board size">
+        <option>5</option><option>6</option><option>7</option><option>8</option>
+        <option>9</option><option>10</option><option>11</option><option>12</option>
+        <option>13</option><option>14</option>
+      </select>
+    </label>
+    <button id="clear" type="button">CLEAR</button>
+  </section>
+  <div id="board-wrap"><canvas id="board" aria-label="Wire routing board"></canvas></div>
+  <footer>DRAG A PIN TO ITS PARTNER · DRAG BACK TO SHORTEN · RELEASE ELSEWHERE TO REMOVE</footer>
+</main>
+<script>
+'use strict';
+
+/* All solver and generator code lives in this function so the very same code
+   can run in the page or in an inline Blob worker. No external code is used. */
+function solverProgram() {
+  'use strict';
+  const LETTERS = 'ABCDEFGHIJKLMN';
+  const FAIL = { failed: true };
+  const ABORT = { aborted: true };
+  const now = () => (typeof performance !== 'undefined' && performance.now)
+    ? performance.now() : Date.now();
+
+  function makeRng(seed) {
+    let a = seed >>> 0;
+    return function() {
+      a |= 0;
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function shuffle(a, rng) {
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      const t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+  }
+
+  function prepare(board) {
+    const n = Number(board.size);
+    const N = n * n;
+    const pairs = (board.pairs || []).map((p, i) => ({
+      id: String(p.id == null ? LETTERS[i] : p.id),
+      from: Number(p.from[0]) * n + Number(p.from[1]),
+      to: Number(p.to[0]) * n + Number(p.to[1])
+    }));
+    const g = {
+      n, N, pairs,
+      valid: Number.isInteger(n) && n >= 5 && n <= 14 && pairs.length <= 14,
+      pinAt: new Int16Array(N),
+      neighbours: new Array(N),
+      seen: new Int32Array(N),
+      prev: new Int32Array(N),
+      queue: new Int32Array(N),
+      comp: new Int32Array(N),
+      stamp: 0,
+      dist: new Int32Array(pairs.length)
+    };
+    g.pinAt.fill(-1);
+    g.dist.fill(-1);
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) {
+        const u = r * n + c;
+        const a = [-1, -1, -1, -1];
+        let k = 0;
+        if (r > 0) a[k++] = u - n;
+        if (r + 1 < n) a[k++] = u + n;
+        if (c > 0) a[k++] = u - 1;
+        if (c + 1 < n) a[k++] = u + 1;
+        g.neighbours[u] = a;
+      }
+    }
+    for (let i = 0; i < pairs.length; i++) {
+      const p = pairs[i];
+      const cells = [p.from, p.to];
+      for (const u of cells) {
+        if (!Number.isInteger(u) || u < 0 || u >= N || u === p.from && u === p.to || g.pinAt[u] !== -1) {
+          g.valid = false;
+        } else {
+          g.pinAt[u] = i;
+        }
+      }
+    }
+    return g;
+  }
+
+  function nextStamp(g) {
+    g.stamp++;
+    if (g.stamp > 2000000000) {
+      g.seen.fill(0); g.stamp = 1;
+    }
+    return g.stamp;
+  }
+
+  function allowed(g, net, u, start, goal, occ) {
+    if (u < 0) return false;
+    if (occ[u] && u !== start && u !== goal) return false;
+    const pin = g.pinAt[u];
+    if (pin >= 0 && pin !== net && u !== start && u !== goal) return false;
+    return true;
+  }
+
+  function bfsDistance(g, net, start, goal, occ) {
+    if (start < 0 || goal < 0 || start >= g.N || goal >= g.N) return -1;
+    if (start === goal) return 0;
+    const stamp = nextStamp(g);
+    const seen = g.seen, queue = g.queue;
+    let head = 0, tail = 0;
+    seen[start] = stamp; queue[tail++] = start;
+    let depth = 0;
+    while (head < tail) {
+      const levelEnd = tail;
+      while (head < levelEnd) {
+        const u = queue[head++];
+        if (u === goal) return depth;
+        const ns = g.neighbours[u];
+        for (let j = 0; j < 4; j++) {
+          const v = ns[j];
+          if (v < 0 || seen[v] === stamp || !allowed(g, net, v, start, goal, occ)) continue;
+          seen[v] = stamp; queue[tail++] = v;
+        }
+      }
+      depth++;
+    }
+    return -1;
+  }
+
+  /* A level-order BFS returning the actual shortest path. */
+  function bfsPath(g, net, start, goal, occ, rng, randomize) {
+    if (start < 0 || goal < 0 || start >= g.N || goal >= g.N) return null;
+    if (start === goal) return [start];
+    const stamp = nextStamp(g);
+    const seen = g.seen, prev = g.prev, queue = g.queue;
+    let head = 0, tail = 0;
+    seen[start] = stamp; prev[start] = -1; queue[tail++] = start;
+    while (head < tail) {
+      const u = queue[head++];
+      if (u === goal) break;
+      const ns = g.neighbours[u];
+      const order = [0, 1, 2, 3];
+      if (randomize) shuffle(order, rng);
+      for (let j = 0; j < 4; j++) {
+        const v = ns[order[j]];
+        if (v < 0 || seen[v] === stamp || !allowed(g, net, v, start, goal, occ)) continue;
+        seen[v] = stamp; prev[v] = u; queue[tail++] = v;
+      }
+    }
+    if (seen[goal] !== stamp) return null;
+    const path = [];
+    for (let u = goal; u !== -1; u = prev[u]) path.push(u);
+    path.reverse();
+    return path;
+  }
+
+  function publicPaths(g, paths) {
+    const out = {};
+    for (let i = 0; i < g.pairs.length; i++) {
+      const p = paths[i];
+      if (!p || !p.length) continue;
+      out[g.pairs[i].id] = p.map(u => [Math.floor(u / g.n), u % g.n]);
+    }
+    return out;
+  }
+
+  function internalPaths(g, obj) {
+    return g.pairs.map(p => {
+      const a = obj && obj[p.id];
+      return a && a.length ? a.map(rc => rc[0] * g.n + rc[1]) : null;
+    });
+  }
+
+  function pathTotal(paths) {
+    let total = 0;
+    for (const p of paths) if (p) total += p.length;
+    return total;
+  }
+
+  function* progress(ctx) {
+    if (!ctx.animate) return;
+    ctx.ticks++;
+    const every = ctx.yieldEvery || 24;
+    if (ctx.ticks % every === 0) {
+      yield {
+        type: 'progress',
+        paths: publicPaths(ctx.g, ctx.paths),
+        total: pathTotal(ctx.paths)
+      };
+    }
+  }
+
+  function* tick(ctx) {
+    if (ctx.aborted) return ABORT;
+    if (ctx.visualStop && ctx.visualStop()) {
+      ctx.aborted = true;
+      return ABORT;
+    }
+    if (++ctx.nodes > ctx.nodeLimit || now() > ctx.deadline) {
+      ctx.aborted = true;
+      return ABORT;
+    }
+    yield* progress(ctx);
+    return null;
+  }
+
+  function endpointDegree(g, net, u, occ) {
+    let degree = 0;
+    const ns = g.neighbours[u];
+    for (let j = 0; j < 4; j++) {
+      const v = ns[j];
+      if (v < 0 || occ[v]) continue;
+      const pin = g.pinAt[v];
+      if (pin >= 0 && pin !== net) continue;
+      degree++;
+    }
+    return degree;
+  }
+
+  function prune(ctx) {
+    const g = ctx.g, paths = ctx.paths;
+    let lower = 0;
+    for (let i = 0; i < g.pairs.length; i++) {
+      const p = paths[i], pair = g.pairs[i];
+      if (p && p[p.length - 1] === pair.to) {
+        lower += p.length;
+        ctx.dist[i] = 0;
+        continue;
+      }
+      const start = p ? p[p.length - 1] : pair.from;
+      const d = bfsDistance(g, i, start, pair.to, ctx.occ);
+      if (d < 0) return false;
+      ctx.dist[i] = d;
+      lower += p ? p.length + d : d + 1;
+    }
+    ctx.lowerBound = lower;
+    if (ctx.bestLength < Infinity && lower >= ctx.bestLength) return false;
+
+    /* Removing the occupied cells can split the board into regions.  Each
+       unfinished wire needs at least its BFS lower bound in one region, and
+       those regions cannot share cells.  Ignoring other pins here makes the
+       graph larger, so this remains a conservative (never false) prune. */
+    const comp = g.comp;
+    comp.fill(-1);
+    const sizes = [], required = [];
+    let componentCount = 0;
+    for (let u = 0; u < g.N; u++) {
+      if (ctx.occ[u] || comp[u] >= 0) continue;
+      const id = componentCount++;
+      let head = 0, tail = 0, size = 0;
+      comp[u] = id; g.queue[tail++] = u;
+      while (head < tail) {
+        const v = g.queue[head++]; size++;
+        const ns = g.neighbours[v];
+        for (let j = 0; j < 4; j++) {
+          const w = ns[j];
+          if (w < 0 || ctx.occ[w] || comp[w] >= 0) continue;
+          comp[w] = id; g.queue[tail++] = w;
+        }
+      }
+      sizes[id] = size; required[id] = 0;
+    }
+    for (let i = 0; i < g.pairs.length; i++) {
+      const p = paths[i], pair = g.pairs[i];
+      if (p && p[p.length - 1] === pair.to) continue;
+      const cell = p ? pair.to : pair.from;
+      const id = comp[cell];
+      if (id < 0) return false;
+      required[id] += p ? ctx.dist[i] : ctx.dist[i] + 1;
+    }
+    for (let i = 0; i < componentCount; i++) {
+      if (required[i] > sizes[i]) return false;
+    }
+    return true;
+  }
+
+  function choosePair(ctx, candidates) {
+    const g = ctx.g;
+    let best = candidates[0], bestScore = null;
+    for (const i of candidates) {
+      const pair = g.pairs[i];
+      const d = ctx.dist[i] >= 0 ? ctx.dist[i]
+        : Math.abs(Math.floor(pair.from / g.n) - Math.floor(pair.to / g.n))
+          + Math.abs(pair.from % g.n - pair.to % g.n);
+      const degree = endpointDegree(g, i, pair.from, ctx.occ)
+        + endpointDegree(g, i, pair.to, ctx.occ);
+      let score;
+      switch (ctx.strategy % 5) {
+        case 0: score = [degree, -d, ctx.pairTie[i]]; break;
+        case 1: score = [-d, degree, ctx.pairTie[i]]; break;
+        case 2: score = [d, degree, ctx.pairTie[i]]; break;
+        case 3: score = [degree, d, ctx.pairTie[i]]; break;
+        default: score = [ctx.pairTie[i]]; break;
+      }
+      if (!bestScore) bestScore = score, best = i;
+      else {
+        let less = false, greater = false;
+        for (let j = 0; j < score.length; j++) {
+          if (score[j] === bestScore[j]) continue;
+          less = score[j] < bestScore[j]; greater = !less;
+          break;
+        }
+        if (less) best = i, bestScore = score;
+        else if (greater) { /* keep the current best */ }
+      }
+    }
+    return best;
+  }
+
+  function orderOptions(ctx, net, current, options) {
+    const g = ctx.g, target = g.pairs[net].to;
+    shuffle(options, ctx.rng);
+    if (ctx.strategy % 5 === 1 || ctx.strategy % 5 === 4) return options;
+    if (ctx.strategy % 5 === 3) {
+      options.sort((a, b) => endpointDegree(g, net, a, ctx.occ)
+        - endpointDegree(g, net, b, ctx.occ));
+      return options;
+    }
+    options.sort((a, b) => {
+      if (a === target) return -1;
+      if (b === target) return 1;
+      const ar = Math.floor(a / g.n), ac = a % g.n;
+      const br = Math.floor(b / g.n), bc = b % g.n;
+      const tr = Math.floor(target / g.n), tc = target % g.n;
+      const da = Math.abs(ar - tr) + Math.abs(ac - tc);
+      const db = Math.abs(br - tr) + Math.abs(bc - tc);
+      return da - db;
+    });
+    return options;
+  }
+
+  function* dfs(ctx) {
+    const t = yield* tick(ctx);
+    if (t) return t;
+    const g = ctx.g, paths = ctx.paths;
+    const candidates = [];
+    let partial = -1;
+    for (let i = 0; i < g.pairs.length; i++) {
+      const p = paths[i];
+      if (!p) candidates.push(i);
+      else if (p[p.length - 1] !== g.pairs[i].to) partial = i;
+    }
+    if (partial >= 0) return yield* extend(ctx, partial);
+    if (!candidates.length) return { solution: publicPaths(g, paths) };
+    if (!prune(ctx)) return FAIL;
+    const i = choosePair(ctx, candidates);
+    return yield* routePair(ctx, i);
+  }
+
+  function* extend(ctx, net) {
+    const t = yield* tick(ctx);
+    if (t) return t;
+    const g = ctx.g, path = ctx.paths[net];
+    if (!path) return FAIL;
+    const current = path[path.length - 1], target = g.pairs[net].to;
+    if (current === target) return yield* dfs(ctx);
+    if (ctx.nodes % ctx.checkEvery === 0 && !prune(ctx)) return FAIL;
+    const options = [];
+    const ns = g.neighbours[current];
+    for (let j = 0; j < 4; j++) {
+      const v = ns[j];
+      if (v < 0 || ctx.occ[v]) continue;
+      const pin = g.pinAt[v];
+      if (pin >= 0 && pin !== net) continue;
+      if (v === g.pairs[net].from) continue;
+      if (pin === net && v !== target) continue;
+      options.push(v);
+    }
+    orderOptions(ctx, net, current, options);
+    for (const v of options) {
+      if (ctx.occ[v]) continue;
+      path.push(v); ctx.occ[v] = 1;
+      const result = yield* extend(ctx, net);
+      if (result && (result.solution || result.aborted)) return result;
+      ctx.occ[v] = 0; path.pop();
+    }
+    return FAIL;
+  }
+
+  function* routePair(ctx, net) {
+    const pair = ctx.g.pairs[net];
+    ctx.paths[net] = [pair.from];
+    ctx.occ[pair.from] = 1;
+    const result = yield* extend(ctx, net);
+    const p = ctx.paths[net];
+    if (p) for (const u of p) ctx.occ[u] = 0;
+    ctx.paths[net] = null;
+    return result;
+  }
+
+  function* localImprove(g, bestPublic, bestTotal, until, seed, animate) {
+    const rng = makeRng(seed);
+    let current = internalPaths(g, bestPublic);
+    let total = pathTotal(current);
+    let best = bestPublic, bestLength = bestTotal;
+    for (let pass = 0; pass < 14 && now() < until; pass++) {
+      const order = g.pairs.map((_, i) => i);
+      shuffle(order, rng);
+      let changed = false;
+      for (const i of order) {
+        if (now() >= until) break;
+        const old = current[i];
+        if (!old) continue;
+        const occ = new Uint8Array(g.N);
+        for (let j = 0; j < current.length; j++) {
+          if (j === i || !current[j]) continue;
+          for (const u of current[j]) occ[u] = 1;
+        }
+        const p = bfsPath(g, i, g.pairs[i].from, g.pairs[i].to, occ, rng, true);
+        if (p && p.length <= old.length) {
+          if (p.length < old.length) {
+            total -= old.length - p.length;
+            changed = true;
+          } else if (rng() < .22) {
+            changed = true;
+          }
+          current[i] = p;
+        }
+      }
+      if (total < bestLength) {
+        best = publicPaths(g, current);
+        bestLength = total;
+      }
+      if (animate) {
+        yield { type: 'progress', paths: publicPaths(g, current), total };
+      }
+      if (!changed) break;
+    }
+    return { paths: best, total: bestLength };
+  }
+
+  function candidateFromWalk(g, walk) {
+    const position = new Int32Array(g.N);
+    position.fill(-1);
+    for (let i = 0; i < walk.length; i++) {
+      const u = walk[i];
+      if (u < 0 || u >= g.N || position[u] !== -1) return null;
+      position[u] = i;
+    }
+    const intervals = [];
+    for (const pair of g.pairs) {
+      const a = position[pair.from], b = position[pair.to];
+      if (a < 0 || b < 0 || a === b) return null;
+      const lo = Math.min(a, b), hi = Math.max(a, b);
+      for (let k = lo + 1; k < hi; k++) {
+        if (g.pinAt[walk[k]] >= 0) return null;
+      }
+      intervals.push([lo, hi]);
+    }
+    for (let i = 0; i < intervals.length; i++) {
+      for (let j = 0; j < i; j++) {
+        if (intervals[i][0] <= intervals[j][1]
+          && intervals[j][0] <= intervals[i][1]) return null;
+      }
+    }
+    const paths = new Array(g.pairs.length).fill(null);
+    for (let i = 0; i < g.pairs.length; i++) {
+      const pair = g.pairs[i], a = position[pair.from], b = position[pair.to];
+      paths[i] = a < b ? walk.slice(a, b + 1) : walk.slice(b, a + 1).reverse();
+    }
+    return publicPaths(g, paths);
+  }
+
+  function initialWalks(g) {
+    const base = snake(g.n), walks = [];
+    for (let kind = 0; kind < 8; kind++) {
+      walks.push(base.map(u => {
+        const r = Math.floor(u / g.n), c = u % g.n;
+        let rr = r, cc = c;
+        switch (kind) {
+          case 1: rr = c; cc = r; break;
+          case 2: rr = g.n - 1 - r; break;
+          case 3: cc = g.n - 1 - c; break;
+          case 4: rr = g.n - 1 - r; cc = g.n - 1 - c; break;
+          case 5: rr = g.n - 1 - c; cc = r; break;
+          case 6: rr = c; cc = g.n - 1 - r; break;
+          case 7: rr = g.n - 1 - c; cc = g.n - 1 - r; break;
+        }
+        return rr * g.n + cc;
+      }));
+    }
+    return walks;
+  }
+
+  function cbsPath(g, net, forbidden, rng, randomize) {
+    const start = g.pairs[net].from, goal = g.pairs[net].to;
+    if (forbidden[start] || forbidden[goal]) return null;
+    const stamp = nextStamp(g), seen = g.seen, prev = g.prev, queue = g.queue;
+    let head = 0, tail = 0;
+    seen[start] = stamp; prev[start] = -1; queue[tail++] = start;
+    while (head < tail) {
+      const u = queue[head++];
+      if (u === goal) break;
+      const ns = g.neighbours[u], order = [0, 1, 2, 3];
+      if (randomize) shuffle(order, rng);
+      for (let j = 0; j < 4; j++) {
+        const v = ns[order[j]];
+        if (v < 0 || seen[v] === stamp || forbidden[v]) continue;
+        const pin = g.pinAt[v];
+        if (pin >= 0 && pin !== net) continue;
+        seen[v] = stamp; prev[v] = u; queue[tail++] = v;
+      }
+    }
+    if (seen[goal] !== stamp) return null;
+    const path = [];
+    for (let u = goal; u !== -1; u = prev[u]) path.push(u);
+    path.reverse();
+    return path;
+  }
+
+  function cbsAnalyze(g, paths) {
+    const counts = new Uint8Array(g.N), cells = [];
+    let total = 0;
+    for (const p of paths) {
+      total += p.length;
+      for (const u of p) counts[u]++;
+    }
+    for (let u = 0; u < g.N; u++) if (counts[u] > 1) cells.push(u);
+    return { cells, total };
+  }
+
+  function heapPush(heap, node) {
+    let i = heap.length;
+    heap.push(node);
+    while (i > 0) {
+      const parent = (i - 1) >> 1;
+      if (heap[parent].score < node.score
+        || heap[parent].score === node.score && heap[parent].serial <= node.serial) break;
+      heap[i] = heap[parent]; i = parent;
+    }
+    heap[i] = node;
+  }
+
+  function heapPop(heap) {
+    const root = heap[0], last = heap.pop();
+    if (heap.length) {
+      let i = 0;
+      while (true) {
+        const left = i * 2 + 1;
+        if (left >= heap.length) break;
+        const right = left + 1;
+        const child = right < heap.length && heap[right].score < heap[left].score
+          || right < heap.length && heap[right].score === heap[left].score
+          && heap[right].serial < heap[left].serial ? right : left;
+        if (heap[child].score > last.score
+          || heap[child].score === last.score && heap[child].serial >= last.serial) break;
+        heap[i] = heap[child]; i = child;
+      }
+      heap[i] = last;
+    }
+    return root;
+  }
+
+  function* cbsSearch(g, options) {
+    const rng = makeRng(options.seed), deadline = options.deadline;
+    const animate = !!options.animate, weight = options.weight || 1;
+    const forbidden = g.pairs.map(() => new Uint8Array(g.N));
+    const paths = [];
+    for (let i = 0; i < g.pairs.length; i++) {
+      const p = cbsPath(g, i, forbidden[i], rng, false);
+      if (!p) return { failed: true, expanded: 0 };
+      paths.push(p);
+    }
+    const initial = cbsAnalyze(g, paths);
+    const heap = [];
+    heapPush(heap, { forbidden, paths, cells: initial.cells, total: initial.total,
+      score: initial.total + initial.cells.length * weight, serial: 0 });
+    let expanded = 0, serial = 0;
+    while (heap.length && expanded < options.maxNodes) {
+      if ((expanded & 15) === 0 && now() > deadline) break;
+      const node = heapPop(heap);
+      expanded++;
+      if (!node.cells.length) {
+        return { solution: publicPaths(g, node.paths), total: node.total, expanded };
+      }
+      if (animate && expanded % 16 === 0) {
+        yield { type: 'progress', paths: publicPaths(g, node.paths), total: node.total };
+      }
+      const cell = node.cells[Math.floor(rng() * node.cells.length)];
+      const users = [];
+      for (let i = 0; i < node.paths.length; i++) {
+        if (node.paths[i].indexOf(cell) >= 0) users.push(i);
+      }
+      shuffle(users, rng);
+      for (const i of users) {
+        if (now() > deadline) return { failed: true, expanded };
+        const nextForbidden = node.forbidden.slice();
+        nextForbidden[i] = node.forbidden[i].slice();
+        nextForbidden[i][cell] = 1;
+        const p = cbsPath(g, i, nextForbidden[i], rng, true);
+        if (!p) continue;
+        const nextPaths = node.paths.slice(); nextPaths[i] = p;
+        const analysis = cbsAnalyze(g, nextPaths);
+        heapPush(heap, { forbidden: nextForbidden, paths: nextPaths,
+          cells: analysis.cells, total: analysis.total,
+          score: analysis.total + analysis.cells.length * weight, serial: ++serial });
+      }
+    }
+    return { failed: true, expanded };
+  }
+
+  function* search(board, options) {
+    options = options || {};
+    const g = prepare(board);
+    const start = now();
+    const duration = Math.max(1, Number(options.duration) || 19500);
+    const deadline = start + duration;
+    const fast = !!options.fast;
+    const animate = !!options.animate;
+    const visual = !!options.visual;
+    const visualUntil = start + 650;
+    const optimizeMs = options.optimizeMs == null ? 220 : Number(options.optimizeMs);
+    let best = null, bestTotal = Infinity, firstAt = null, restart = 0, lastVisualYield = 0;
+    if (!g.valid) {
+      return { solved: false, ms: Math.round(now() - start), firstMs: 0,
+        elapsed: Math.round(now() - start), paths: {}, total: 0 };
+    }
+    if (!visual) for (const walk of initialWalks(g)) {
+      const candidate = candidateFromWalk(g, walk);
+      if (!candidate) continue;
+      best = candidate;
+      bestTotal = 0;
+      for (const id in candidate) bestTotal += candidate[id].length;
+      firstAt = now();
+      if (animate) {
+        yield { type: 'solution', paths: best, total: bestTotal, ms: 0 };
+      }
+      if (optimizeMs > 0) {
+        const before = bestTotal;
+        const opt = yield* localImprove(g, best, bestTotal,
+          Math.min(deadline, now() + (fast ? 24 : 18)),
+          0x51f15e, animate);
+        best = opt.paths; bestTotal = opt.total;
+        if (animate && bestTotal < before) {
+          yield { type: 'solution', paths: best, total: bestTotal, ms: 0 };
+        }
+      }
+      break;
+    }
+    if (!visual && (fast || !best)) {
+      const cbs = yield* cbsSearch(g, {
+        deadline: Math.min(deadline, now() + (fast ? 700 : 80)),
+        maxNodes: fast ? 6000 : 1200,
+        seed: 0xcb55eed ^ (restart * 0x9e3779b9), weight: 1, animate
+      });
+      if (cbs.solution && cbs.total < bestTotal) {
+        best = cbs.solution; bestTotal = cbs.total; firstAt = now();
+        if (animate) yield { type: 'solution', paths: best, total: bestTotal, ms: 0 };
+      }
+    }
+    const limits = fast ? [3500, 12000, 35000, 90000, 220000]
+      : [4500, 16000, 45000, 110000, 260000];
+    while (now() < deadline) {
+      if (visual && best && now() >= visualUntil) break;
+      if (best && fast && firstAt != null && now() - firstAt >= optimizeMs) break;
+      const seed = ((Number(options.seed) || 0x51f15e) + restart * 0x9e3779b9) >>> 0;
+      const rng = makeRng(seed);
+      const ctx = {
+        g, rng, seed, strategy: restart % 5,
+        occ: new Uint8Array(g.N),
+        paths: new Array(g.pairs.length).fill(null),
+        dist: new Int32Array(g.pairs.length),
+        pairTie: g.pairs.map(() => rng()),
+        nodes: 0, ticks: 0, aborted: false,
+        nodeLimit: visual && restart === 0 ? 900 : limits[Math.min(restart, limits.length - 1)],
+        checkEvery: fast ? 24 : 12,
+        yieldEvery: animate ? (visual ? 120 : 24) : 0,
+        animate, deadline, bestLength: visual ? Infinity : bestTotal,
+        lowerBound: 0,
+        visualStop: visual ? () => !!best && now() >= visualUntil : null
+      };
+      ctx.dist.fill(-1);
+      const result = yield* dfs(ctx);
+      let improved = false;
+      let resultTotal = 0;
+      if (result && result.solution) {
+        for (const id in result.solution) resultTotal += result.solution[id].length;
+        if (resultTotal < bestTotal) {
+          best = result.solution; bestTotal = resultTotal; improved = true;
+          if (firstAt == null) firstAt = now();
+        }
+      }
+      if (visual && !best && (restart === 0 || restart % 4 === 0)) {
+        const cbs = yield* cbsSearch(g, {
+          deadline: Math.min(deadline, now() + 120), maxNodes: 2500,
+          seed: 0xcb55eed ^ (restart * 0x9e3779b9), weight: 1, animate: true
+        });
+        if (cbs.solution) {
+          best = cbs.solution; bestTotal = cbs.total; improved = true;
+          if (firstAt == null) firstAt = now();
+        }
+      }
+      if (!visual && restart > 0 && restart % 3 === 0) {
+        const cbs = yield* cbsSearch(g, {
+          deadline: Math.min(deadline, now() + 150), maxNodes: 3000,
+          seed: 0xcb55eed ^ (restart * 0x9e3779b9), weight: 1 + restart % 3 * 4,
+          animate
+        });
+        if (cbs.solution && cbs.total < bestTotal) {
+          best = cbs.solution; bestTotal = cbs.total; improved = true;
+          if (firstAt == null) firstAt = now();
+        }
+      }
+      if (best && (improved || restart % 4 === 0)) {
+        const until = visual && best ? Math.min(deadline, visualUntil)
+          : Math.min(deadline, now() + (fast ? 24 : 18));
+        const opt = yield* localImprove(g, best, bestTotal, until,
+          (seed ^ 0xa5a5a5a5) >>> 0, animate && !visual);
+        if (opt.total < bestTotal) {
+          best = opt.paths; bestTotal = opt.total; improved = true;
+          if (firstAt == null) firstAt = now();
+        }
+      }
+      if (animate && improved && !visual) {
+        yield { type: 'solution', paths: best, total: bestTotal,
+          ms: firstAt == null ? Math.round(now() - start) : Math.round(firstAt - start) };
+      }
+      if (animate && visual && (lastVisualYield === 0 || now() - lastVisualYield >= 32)) {
+        const display = result && result.solution ? result.solution : best;
+        yield { type: 'progress', paths: display || {},
+          total: result && result.solution ? resultTotal : (bestTotal === Infinity ? 0 : bestTotal) };
+        lastVisualYield = now();
+      }
+      if (best && fast && firstAt != null && now() - firstAt >= optimizeMs) break;
+      restart++;
+    }
+    const elapsed = Math.round(now() - start);
+    return {
+      solved: !!best,
+      ms: best && firstAt != null ? Math.round(firstAt - start) : elapsed,
+      firstMs: best && firstAt != null ? Math.round(firstAt - start) : 0,
+      elapsed,
+      paths: best || {},
+      total: best ? bestTotal : 0
+    };
+  }
+
+  function makeNeighbours(n) {
+    const a = new Array(n * n);
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+      const u = r * n + c, ns = [];
+      if (r > 0) ns.push(u - n);
+      if (r + 1 < n) ns.push(u + n);
+      if (c > 0) ns.push(u - 1);
+      if (c + 1 < n) ns.push(u + 1);
+      a[u] = ns;
+    }
+    return a;
+  }
+
+  function buildWalk(n, target, rng) {
+    const N = n * n, neighbours = makeNeighbours(n);
+    const visited = new Uint8Array(N), path = [];
+    let nodes = 0;
+    const maxNodes = Math.min(90000, 6000 + target * 500);
+    function dfs(u) {
+      if (path.length === target) return true;
+      if (++nodes > maxNodes) return false;
+      const options = [];
+      for (const v of neighbours[u]) {
+        if (visited[v]) continue;
+        let degree = 0;
+        for (const w of neighbours[v]) if (!visited[w] && w !== u) degree++;
+        options.push({ v, degree, key: rng() });
+      }
+      options.sort((a, b) => a.degree - b.degree || a.key - b.key);
+      if (rng() < .18) shuffle(options, rng);
+      for (const o of options) {
+        visited[o.v] = 1; path.push(o.v);
+        if (dfs(o.v)) return true;
+        path.pop(); visited[o.v] = 0;
+        if (nodes > maxNodes) return false;
+      }
+      return false;
+    }
+    for (let attempt = 0; attempt < 4; attempt++) {
+      nodes = 0; visited.fill(0); path.length = 0;
+      const start = Math.floor(rng() * N);
+      visited[start] = 1; path.push(start);
+      if (dfs(start)) return path.slice();
+    }
+    return null;
+  }
+
+  function snake(n) {
+    const out = [];
+    for (let r = 0; r < n; r++) {
+      if (r % 2 === 0) for (let c = 0; c < n; c++) out.push(r * n + c);
+      else for (let c = n - 1; c >= 0; c--) out.push(r * n + c);
+    }
+    return out;
+  }
+
+  function randomBoard(size) {
+    const n = Math.max(5, Math.min(14, Math.floor(Number(size) || 8)));
+    const rng = makeRng((Math.random() * 0xffffffff) >>> 0);
+    const N = n * n;
+    const maxPairs = Math.min(14, Math.max(1, Math.floor(N / 6)));
+    const minPairs = Math.min(2, maxPairs);
+    const count = minPairs + Math.floor(rng() * (maxPairs - minPairs + 1));
+    const target = Math.min(N, Math.max(2 * count,
+      2 * count + Math.floor(rng() * (count * 3 + 1))));
+    let walk = buildWalk(n, target, rng);
+    if (!walk || walk.length < 2 * count) {
+      walk = snake(n).slice(0, target);
+      if (rng() < .5) walk.reverse();
+    }
+    const lengths = new Array(count).fill(2);
+    let remaining = target - 2 * count;
+    while (remaining > 0) {
+      const i = Math.floor(rng() * count);
+      const add = Math.min(remaining, 1 + Math.floor(rng() * 4));
+      lengths[i] += add; remaining -= add;
+    }
+    const segments = [];
+    let offset = 0;
+    for (let i = 0; i < count; i++) {
+      const len = lengths[i];
+      segments.push(walk.slice(offset, offset + len));
+      offset += len;
+    }
+    shuffle(segments, rng);
+    return {
+      size: n,
+      pairs: segments.map((segment, i) => {
+        if (rng() < .5) segment.reverse();
+        const a = segment[0], b = segment[segment.length - 1];
+        return {
+          id: LETTERS[i],
+          from: [Math.floor(a / n), a % n],
+          to: [Math.floor(b / n), b % n]
+        };
+      })
+    };
+  }
+
+  return { search, randomBoard };
+}
+
+const solverAPI = solverProgram();
+const COLORS = [
+  '#ff5964', '#00c2ff', '#ffd43b', '#74c69d', '#b197fc', '#ff922b', '#20c997',
+  '#f06595', '#a3e635', '#748ffc', '#e599f7', '#00b8a9', '#f4a261', '#d0ebff'
+];
+const LETTERS = 'ABCDEFGHIJKLMN';
+const SEARCH_DURATION = 19500;
+let currentBoard = { size: 8, pairs: [] };
+let currentPaths = {};
+let activeRun = null;
+let manualDrag = null;
+let ui = {};
+let canvas = null, drawing = null;
+let view = { side: 1, margin: 0, cell: 1, dpr: 1 };
+let pulseStart = 0, pulseFrame = 0;
+let boardStarted = 0;
+
+function cloneBoard(board) {
+  return {
+    size: Number(board.size),
+    pairs: (board.pairs || []).map((p, i) => ({
+      id: String(p.id == null ? LETTERS[i] : p.id),
+      from: [Number(p.from[0]), Number(p.from[1])],
+      to: [Number(p.to[0]), Number(p.to[1])]
+    }))
+  };
+}
+
+function clock() {
+  return typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+}
+
+function setStatus(text, metrics) {
+  if (ui.status) ui.status.textContent = text;
+  if (ui.metrics) ui.metrics.textContent = metrics || '';
+}
+
+function cancelActive() {
+  const run = activeRun;
+  if (!run) return;
+  activeRun = null;
+  run.cancelled = true;
+  if (run.worker) run.worker.terminate();
+  if (run.timer) clearTimeout(run.timer);
+  if (run.startupTimer) clearTimeout(run.startupTimer);
+  if (run.resolve) run.resolve({ solved: false, ms: Math.round(clock() - run.started), paths: {} });
+}
+
+function pairIndexAt(row, col) {
+  for (let i = 0; i < currentBoard.pairs.length; i++) {
+    const p = currentBoard.pairs[i];
+    if (p.from[0] === row && p.from[1] === col) return i;
+    if (p.to[0] === row && p.to[1] === col) return i;
+  }
+  return -1;
+}
+
+function totalCurrentWire() {
+  let total = 0;
+  for (const id in currentPaths) total += currentPaths[id].length;
+  return total;
+}
+
+function validCurrentSolution() {
+  const used = new Set();
+  for (let i = 0; i < currentBoard.pairs.length; i++) {
+    const p = currentBoard.pairs[i], path = currentPaths[p.id];
+    if (!path || path.length < 2) return false;
+    const first = path[0], last = path[path.length - 1];
+    const forward = first[0] === p.from[0] && first[1] === p.from[1]
+      && last[0] === p.to[0] && last[1] === p.to[1];
+    const backward = first[0] === p.to[0] && first[1] === p.to[1]
+      && last[0] === p.from[0] && last[1] === p.from[1];
+    if (!forward && !backward) return false;
+    const seen = new Set();
+    for (let j = 0; j < path.length; j++) {
+      const rc = path[j], key = rc[0] + ',' + rc[1];
+      if (seen.has(key) || used.has(key)) return false;
+      seen.add(key); used.add(key);
+      if (j > 0) {
+        const prev = path[j - 1];
+        if (Math.abs(prev[0] - rc[0]) + Math.abs(prev[1] - rc[1]) !== 1) return false;
+      }
+      for (let k = 0; k < currentBoard.pairs.length; k++) {
+        if (k === i) continue;
+        const other = currentBoard.pairs[k];
+        if ((other.from[0] === rc[0] && other.from[1] === rc[1])
+          || (other.to[0] === rc[0] && other.to[1] === rc[1])) return false;
+      }
+    }
+  }
+  return currentBoard.pairs.length > 0;
+}
+
+function showSolved(ms, total, doPulse) {
+  setStatus('ROUTED', (ms / 1000).toFixed(2) + ' s · ' + total + ' wire cells');
+  if (doPulse) pulseOnce();
+}
+
+function pulseOnce() {
+  pulseStart = clock();
+  if (pulseFrame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(pulseFrame);
+  if (typeof requestAnimationFrame !== 'function') { render(); return; }
+  const frame = () => {
+    const t = (clock() - pulseStart) / 720;
+    if (t >= 1) {
+      pulseStart = 0; pulseFrame = 0; render(); return;
+    }
+    render();
+    pulseFrame = requestAnimationFrame(frame);
+  };
+  pulseFrame = requestAnimationFrame(frame);
+}
+
+function loadBoard(board) {
+  cancelActive();
+  currentBoard = cloneBoard(board);
+  currentPaths = {};
+  manualDrag = null;
+  pulseStart = 0;
+  boardStarted = clock();
+  if (ui.size && currentBoard.size >= 5 && currentBoard.size <= 14) ui.size.value = String(currentBoard.size);
+  setStatus('READY', '');
+  if (canvas && ui.wrap) resizeCanvas();
+  else render();
+}
+
+function clearBoard() {
+  cancelActive();
+  currentPaths = {};
+  manualDrag = null;
+  pulseStart = 0;
+  boardStarted = clock();
+  setStatus('READY', '');
+  render();
+}
+
+function newBoard() {
+  const size = ui.size ? Number(ui.size.value) : 8;
+  loadBoard(solverAPI.randomBoard(size));
+}
+
+function workerSource() {
+  return `
+const api = (${solverProgram.toString()})();
+self.onmessage = function(event) {
+  const data = event.data;
+  self.postMessage({ type: 'started' });
+  const options = {
+    duration: data.duration, fast: data.fast, animate: data.animate,
+    yieldEvery: data.animate ? 24 : 0, optimizeMs: data.optimizeMs, seed: data.seed,
+    visual: data.visual
+  };
+  const gen = api.search(data.board, options);
+  const stamp = () => (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+  if (!data.animate) {
+    while (true) {
+      const r = gen.next();
+      if (r.done) { self.postMessage({ type: 'done', result: r.value }); return; }
+    }
+  } else {
+    let last = null, lastPost = 0;
+    function postProgress() {
+      if (!last) return;
+      self.postMessage({ type: 'progress', paths: last.paths || {}, total: last.total || 0 });
+      lastPost = stamp();
+    }
+    function slice() {
+      const begin = stamp();
+      while (true) {
+        const r = gen.next();
+        if (r.done) { self.postMessage({ type: 'done', result: r.value }); return; }
+        last = r.value;
+        if (last.type === 'solution') {
+          self.postMessage({ type: 'solution', paths: last.paths, total: last.total, ms: last.ms });
+          lastPost = stamp();
+        } else if (stamp() - lastPost >= 32) {
+          postProgress();
+        }
+        if (stamp() - begin >= 10) break;
+      }
+      if (stamp() - lastPost >= 32) postProgress();
+      setTimeout(slice, 0);
+    }
+    slice();
+  }
+};`;
+}
+
+function canUseWorker() {
+  return typeof Worker !== 'undefined' && typeof Blob !== 'undefined'
+    && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function';
+}
+
+function publicResult(result) {
+  return { solved: !!result.solved, ms: result.ms || 0, paths: result.paths || {} };
+}
+
+function finishRun(run, result) {
+  if (activeRun !== run || run.cancelled) return;
+  activeRun = null;
+  if (run.worker) { run.worker.terminate(); run.worker = null; }
+  if (run.timer) { clearTimeout(run.timer); run.timer = null; }
+  if (run.startupTimer) { clearTimeout(run.startupTimer); run.startupTimer = null; }
+  if (result.solved) {
+    currentPaths = result.paths || {};
+    const ms = run.animate && result.elapsed ? result.elapsed : (result.firstMs || result.ms || 0);
+    showSolved(ms, result.total || totalCurrentWire(), !run.pulsed);
+    run.pulsed = true;
+  } else {
+    currentPaths = {};
+    setStatus('NO ROUTE FOUND', '');
+  }
+  manualDrag = null;
+  render();
+  if (run.resolve) run.resolve(publicResult(result));
+}
+
+function handleRunEvent(run, event) {
+  if (activeRun !== run || run.cancelled) return;
+  if (event.type === 'solution') {
+    run.bestPaths = event.paths;
+    currentPaths = event.paths || {};
+    showSolved(event.ms || 0, event.total || totalCurrentWire(), !run.pulsed);
+    run.pulsed = true;
+    render();
+  } else if (event.type === 'progress' && !run.bestPaths && run.animate) {
+    currentPaths = event.paths || {};
+    render();
+  }
+}
+
+function startFallback(run) {
+  if (activeRun !== run || run.cancelled) return;
+  if (run.fallbackStarted) return;
+  run.fallbackStarted = true;
+  if (run.startupTimer) { clearTimeout(run.startupTimer); run.startupTimer = null; }
+  if (run.worker) run.worker.terminate();
+  run.worker = null;
+  const gen = solverAPI.search(run.board, {
+    duration: SEARCH_DURATION, fast: !run.animate, animate: true,
+    yieldEvery: 24, optimizeMs: run.animate ? 0 : 220, seed: run.seed,
+    visual: run.animate
+  });
+  let lastEvent = null, lastPost = 0;
+  (async function drive() {
+    while (activeRun === run && !run.cancelled) {
+      const begin = clock();
+      let r;
+      try {
+        do {
+          r = gen.next();
+          if (r.done) { finishRun(run, r.value); return; }
+          lastEvent = r.value;
+        } while (clock() - begin < 8);
+        if (run.animate && clock() - lastPost >= 32 && lastEvent) {
+          handleRunEvent(run, lastEvent); lastPost = clock();
+        }
+      } catch (error) {
+        finishRun(run, { solved: false, ms: Math.round(clock() - run.started), paths: {}, total: 0 });
+        return;
+      }
+      await new Promise(resolve => setTimeout(resolve, run.animate ? 0 : 1));
+    }
+  })();
+}
+
+function startWorker(run) {
+  let url;
+  try {
+    const blob = new Blob([workerSource()], { type: 'text/javascript' });
+    url = URL.createObjectURL(blob);
+    const worker = new Worker(url);
+    run.worker = worker;
+    URL.revokeObjectURL(url);
+    worker.onmessage = event => {
+      if (activeRun !== run || run.cancelled) return;
+      if (run.fallbackStarted) return;
+      const msg = event.data;
+      if (msg.type === 'started') {
+        run.workerAlive = true;
+        if (run.startupTimer) { clearTimeout(run.startupTimer); run.startupTimer = null; }
+      } else if (msg.type === 'done') finishRun(run, msg.result);
+      else handleRunEvent(run, msg);
+    };
+    worker.onerror = event => {
+      if (event && event.preventDefault) event.preventDefault();
+      if (activeRun === run && !run.cancelled) startFallback(run);
+    };
+    run.startupTimer = setTimeout(() => {
+      if (activeRun === run && !run.cancelled && !run.workerAlive) startFallback(run);
+    }, 500);
+    worker.postMessage({
+      board: run.board, duration: SEARCH_DURATION, fast: !run.animate,
+      animate: run.animate, optimizeMs: run.animate ? 0 : 220, seed: run.seed,
+      visual: run.animate
+    });
+  } catch (error) {
+    if (url) URL.revokeObjectURL(url);
+    if (run.startupTimer) { clearTimeout(run.startupTimer); run.startupTimer = null; }
+    if (run.worker) run.worker.terminate();
+    run.worker = null;
+    startFallback(run);
+  }
+}
+
+function runSolver(animate) {
+  cancelActive();
+  const board = cloneBoard(currentBoard);
+  currentPaths = {};
+  manualDrag = null;
+  pulseStart = 0;
+  render();
+  setStatus(animate ? 'ROUTING…' : 'SOLVING…', animate ? 'LIVE SEARCH' : '');
+  let resolve;
+  const promise = new Promise(r => { resolve = r; });
+  const run = {
+    board, animate, started: clock(), seed: (Math.random() * 0xffffffff) >>> 0,
+    worker: null, timer: null, resolve, cancelled: false, pulsed: false, bestPaths: null,
+    fallbackStarted: false, workerAlive: false, startupTimer: null
+  };
+  activeRun = run;
+  run.timer = setTimeout(() => {
+    if (activeRun !== run || run.cancelled) return;
+    const solvedPaths = run.bestPaths || (run.animate && validCurrentSolution() ? currentPaths : null);
+    const result = solvedPaths
+      ? { solved: true, ms: SEARCH_DURATION, firstMs: 0, elapsed: SEARCH_DURATION,
+        paths: solvedPaths, total: totalCurrentWire() }
+      : { solved: false, ms: SEARCH_DURATION, paths: {}, total: 0 };
+    finishRun(run, result);
+  }, SEARCH_DURATION + 500);
+  if (canUseWorker()) startWorker(run);
+  else startFallback(run);
+  return promise;
+}
+
+function resizeCanvas() {
+  if (!canvas || !ui.wrap) return;
+  const rect = ui.wrap.getBoundingClientRect();
+  const side = Math.max(1, Math.floor(Math.min(rect.width, rect.height)));
+  const dpr = Math.min(3, Math.max(1, window.devicePixelRatio || 1));
+  view = { side, margin: side * .045, cell: (side - side * .09) / currentBoard.size, dpr };
+  canvas.style.width = side + 'px';
+  canvas.style.height = side + 'px';
+  canvas.width = Math.max(1, Math.round(side * dpr));
+  canvas.height = Math.max(1, Math.round(side * dpr));
+  try { drawing = canvas.getContext('2d'); } catch (error) { drawing = null; }
+  if (drawing) drawing.setTransform(dpr, 0, 0, dpr, 0, 0);
+  render();
+}
+
+function centerOf(rc) {
+  return [view.margin + (rc[1] + .5) * view.cell, view.margin + (rc[0] + .5) * view.cell];
+}
+
+function drawWire(path, color, pulse) {
+  if (!drawing || !path || path.length < 2) return;
+  const ctx = drawing;
+  const width = Math.max(1.5, view.cell * .16);
+  ctx.beginPath();
+  const first = centerOf(path[0]);
+  ctx.moveTo(first[0], first[1]);
+  for (let i = 1; i < path.length; i++) {
+    const p = centerOf(path[i]); ctx.lineTo(p[0], p[1]);
+  }
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = 'rgba(0, 0, 0, .72)';
+  ctx.lineWidth = width + Math.max(2, view.cell * .09);
+  ctx.stroke();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.shadowColor = color;
+  ctx.shadowBlur = view.cell * (.22 + pulse * .55);
+  ctx.stroke();
+  if (pulse > 0) {
+    ctx.globalAlpha = pulse * .45;
+    ctx.lineWidth = width + view.cell * .18;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+  ctx.shadowBlur = 0;
+}
+
+function render() {
+  if (!drawing || !canvas) return;
+  const ctx = drawing, side = view.side, n = currentBoard.size;
+  ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+  ctx.clearRect(0, 0, side, side);
+  ctx.fillStyle = 'rgba(7, 14, 23, .78)';
+  ctx.fillRect(0, 0, side, side);
+  ctx.strokeStyle = 'rgba(126, 163, 193, .13)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let i = 0; i <= n; i++) {
+    const p = view.margin + i * view.cell;
+    ctx.moveTo(view.margin, p); ctx.lineTo(side - view.margin, p);
+    ctx.moveTo(p, view.margin); ctx.lineTo(p, side - view.margin);
+  }
+  ctx.stroke();
+  const pulse = pulseStart ? Math.max(0, Math.sin((clock() - pulseStart) / 720 * Math.PI)) : 0;
+  for (let i = 0; i < currentBoard.pairs.length; i++) {
+    const p = currentBoard.pairs[i];
+    if (currentPaths[p.id]) drawWire(currentPaths[p.id], COLORS[i % COLORS.length], pulse);
+  }
+  if (manualDrag) drawWire(manualDrag.path, COLORS[manualDrag.pair], pulse);
+  for (let i = 0; i < currentBoard.pairs.length; i++) {
+    const p = currentBoard.pairs[i], color = COLORS[i % COLORS.length];
+    const pins = [p.from, p.to];
+    for (const rc of pins) {
+      const center = centerOf(rc), radius = Math.max(2, view.cell * .27);
+      ctx.beginPath(); ctx.arc(center[0], center[1], radius, 0, Math.PI * 2);
+      ctx.fillStyle = color; ctx.shadowColor = color; ctx.shadowBlur = view.cell * .38;
+      ctx.fill(); ctx.shadowBlur = 0;
+      ctx.beginPath(); ctx.arc(center[0], center[1], radius * .72, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,255,255,.13)'; ctx.fill();
+      ctx.fillStyle = '#07101a';
+      ctx.font = '700 ' + Math.max(6, view.cell * .34) + 'px ui-monospace, monospace';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(p.id, center[0], center[1] + .5);
+    }
+  }
+}
+
+function eventCell(event) {
+  if (!canvas) return null;
+  const rect = canvas.getBoundingClientRect();
+  const x = (event.clientX - rect.left) / rect.width * view.side;
+  const y = (event.clientY - rect.top) / rect.height * view.side;
+  const col = Math.floor((x - view.margin) / view.cell);
+  const row = Math.floor((y - view.margin) / view.cell);
+  if (row < 0 || col < 0 || row >= currentBoard.size || col >= currentBoard.size) return null;
+  return [row, col];
+}
+
+function sameCell(a, b) {
+  return !!a && !!b && a[0] === b[0] && a[1] === b[1];
+}
+
+function dragOccupied(rc, drag) {
+  for (const id in currentPaths) {
+    if (id === currentBoard.pairs[drag.pair].id) continue;
+    for (const p of currentPaths[id]) if (sameCell(p, rc)) return true;
+  }
+  return false;
+}
+
+function dragAdvance(drag, rc) {
+  const path = drag.path, pair = currentBoard.pairs[drag.pair];
+  const endpoint = path[path.length - 1];
+  if (sameCell(endpoint, rc)) return true;
+  const existing = path.findIndex(p => sameCell(p, rc));
+  if (existing >= 0) {
+    drag.path = path.slice(0, existing + 1);
+    return true;
+  }
+  if (endpoint[0] === pair.to[0] && endpoint[1] === pair.to[1]) return false;
+  if (Math.abs(endpoint[0] - rc[0]) + Math.abs(endpoint[1] - rc[1]) !== 1) return false;
+  const pin = pairIndexAt(rc[0], rc[1]);
+  if (pin >= 0 && pin !== drag.pair) return false;
+  if (dragOccupied(rc, drag)) return false;
+  path.push(rc);
+  return true;
+}
+
+function dragTo(drag, target) {
+  if (!target) return;
+  let from = drag.lastCell || drag.path[drag.path.length - 1];
+  let guard = 0;
+  while (!sameCell(from, target) && guard++ < currentBoard.size * 2) {
+    const dr = target[0] - from[0], dc = target[1] - from[1];
+    let next;
+    if (Math.abs(dr) >= Math.abs(dc) && dr !== 0) next = [from[0] + Math.sign(dr), from[1]];
+    else if (dc !== 0) next = [from[0], from[1] + Math.sign(dc)];
+    else if (dr !== 0) next = [from[0] + Math.sign(dr), from[1]];
+    else break;
+    if (!dragAdvance(drag, next)) break;
+    from = next;
+    drag.lastCell = next;
+  }
+}
+
+function pointerDown(event) {
+  if (event.button != null && event.button !== 0) return;
+  if (activeRun) { cancelActive(); currentPaths = {}; setStatus('READY', ''); }
+  const rc = eventCell(event);
+  if (!rc) return;
+  const pair = pairIndexAt(rc[0], rc[1]);
+  if (pair < 0) return;
+  event.preventDefault();
+  const p = currentBoard.pairs[pair], id = p.id;
+  let path = currentPaths[id] ? currentPaths[id].slice() : null;
+  if (path) {
+    const first = path[0], last = path[path.length - 1];
+    if (sameCell(last, rc)) path.reverse();
+    else if (!sameCell(first, rc)) path = null;
+  }
+  if (!path) path = [rc];
+  delete currentPaths[id];
+  manualDrag = { pair, path, lastCell: rc, pointerId: event.pointerId };
+  boardStarted = clock();
+  setStatus('ROUTING BY HAND', '');
+  if (canvas.setPointerCapture && event.pointerId != null) {
+    try { canvas.setPointerCapture(event.pointerId); } catch (e) { /* ignore */ }
+  }
+  render();
+}
+
+function pointerMove(event) {
+  if (!manualDrag || (event.pointerId != null && manualDrag.pointerId !== event.pointerId)) return;
+  event.preventDefault();
+  dragTo(manualDrag, eventCell(event));
+  render();
+}
+
+function pointerUp(event) {
+  if (!manualDrag || (event.pointerId != null && manualDrag.pointerId !== event.pointerId)) return;
+  event.preventDefault();
+  const drag = manualDrag;
+  const release = eventCell(event);
+  dragTo(drag, release);
+  const p = currentBoard.pairs[drag.pair], path = drag.path;
+  const first = path[0], last = path[path.length - 1];
+  const forward = sameCell(release, p.to) && sameCell(first, p.from) && sameCell(last, p.to);
+  const backward = sameCell(release, p.from) && sameCell(first, p.to) && sameCell(last, p.from);
+  if ((forward || backward) && path.length >= 2) {
+    currentPaths[p.id] = forward ? path : path.slice().reverse();
+  } else {
+    delete currentPaths[p.id];
+  }
+  manualDrag = null;
+  if (validCurrentSolution()) {
+    showSolved(clock() - boardStarted, totalCurrentWire(), true);
+  } else {
+    setStatus('READY', '');
+  }
+  render();
+}
+
+function initUI() {
+  ui = {
+    status: document.getElementById('status'),
+    metrics: document.getElementById('metrics'),
+    size: document.getElementById('size'),
+    wrap: document.getElementById('board-wrap')
+  };
+  canvas = document.getElementById('board');
+  ui.size.value = '8';
+  document.getElementById('route').addEventListener('click', () => runSolver(true));
+  document.getElementById('new-board').addEventListener('click', newBoard);
+  document.getElementById('clear').addEventListener('click', clearBoard);
+  canvas.addEventListener('pointerdown', pointerDown);
+  canvas.addEventListener('pointermove', pointerMove);
+  canvas.addEventListener('pointerup', pointerUp);
+  canvas.addEventListener('pointercancel', pointerUp);
+  window.addEventListener('resize', resizeCanvas);
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(resizeCanvas).observe(ui.wrap);
+  loadBoard(solverAPI.randomBoard(8));
+  resizeCanvas();
+}
+
+if (typeof window !== 'undefined') {
+  window.router = {
+    load(board) { loadBoard(board); },
+    solve() { return runSolver(false); },
+    random(size) { return solverAPI.randomBoard(size); }
+  };
+}
+
+if (typeof document !== 'undefined') initUI();
+</script>
+</body>
+</html>

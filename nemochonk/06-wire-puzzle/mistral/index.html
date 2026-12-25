@@ -1,0 +1,844 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wire Router</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; margin: 0; }
+  body {
+    background: #070d17;
+    color: #dbeafe;
+    font: 13px/1.2 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    overflow: hidden;
+  }
+  #app { height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
+  header {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 10px 12px;
+    border-bottom: 1px solid #1e293b;
+    background: #0b1322;
+  }
+  .controls { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  button, select {
+    border: 1px solid #334155;
+    border-radius: 5px;
+    background: #111e31;
+    color: #e2e8f0;
+    font: inherit;
+    font-weight: 700;
+    letter-spacing: .04em;
+    padding: 7px 10px;
+    cursor: pointer;
+  }
+  button:hover, select:hover { border-color: #64748b; background: #162940; }
+  button:active { transform: translateY(1px); }
+  select { padding: 6px 7px; }
+  .size-label { color: #94a3b8; font-size: 11px; }
+  #status { margin-left: auto; color: #94a3b8; }
+  #status.routed { color: #6ee7b7; }
+  #status.failed { color: #fda4af; }
+  #stage {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 12px;
+    overflow: hidden;
+  }
+  canvas {
+    display: block;
+    background: #09111f;
+    border: 1px solid #1e293b;
+    border-radius: 4px;
+    touch-action: none;
+    cursor: crosshair;
+  }
+  @media (max-width: 560px) {
+    header { gap: 7px; padding: 8px; }
+    button, select { padding: 6px 7px; font-size: 11px; }
+    #status { width: 100%; margin-left: 0; }
+    #stage { padding: 7px; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="controls">
+      <button id="route-all" type="button">ROUTE ALL</button>
+      <button id="new-board" type="button">NEW BOARD</button>
+      <button id="clear" type="button">CLEAR</button>
+      <label class="size-label">SIZE
+        <select id="size" aria-label="Board size">
+          <option>5</option><option>6</option><option>7</option><option>8</option>
+          <option>9</option><option>10</option><option>11</option><option>12</option>
+          <option>13</option><option>14</option>
+        </select>
+      </label>
+    </div>
+    <div id="status" role="status" aria-live="polite">READY</div>
+  </header>
+  <main id="stage"><canvas id="board" aria-label="Wire routing board"></canvas></main>
+</div>
+<script>
+'use strict';
+
+const TIME_LIMIT = 20000;
+const LETTERS = 'ABCDEFGHIJKLMN'.split('');
+// Bright, separated hues; the letter remains visible on every disc.
+const COLORS = [
+  '#ff5d73', '#38bdf8', '#fde047', '#4ade80', '#a78bfa', '#fb923c', '#2dd4bf',
+  '#f472b6', '#818cf8', '#bef264', '#ff6b35', '#d6a85f', '#e879f9', '#f8fafc'
+];
+
+function clock() {
+  return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+}
+function idx(rc, n) { return rc[0] * n + rc[1]; }
+function rcOf(cell, n) { return [Math.floor(cell / n), cell % n]; }
+function adjacent(a, b, n) {
+  const ar = Math.floor(a / n), ac = a % n, br = Math.floor(b / n), bc = b % n;
+  return Math.abs(ar - br) + Math.abs(ac - bc) === 1;
+}
+function manhattan(a, b, n) {
+  return Math.abs(Math.floor(a / n) - Math.floor(b / n)) + Math.abs(a % n - b % n);
+}
+function bit(i) { return 1 << i; }
+function eachBit(mask, fn) {
+  for (let i = 0; i < 31; i++) if (mask & bit(i)) fn(i);
+}
+
+function normaliseBoard(input) {
+  if (!input || !Number.isInteger(Number(input.size))) throw new Error('Invalid board');
+  const size = Number(input.size);
+  if (size < 5 || size > 14 || !Array.isArray(input.pairs)) throw new Error('Invalid board');
+  const n = size * size;
+  const pinAt = new Int16Array(n);
+  pinAt.fill(-1);
+  const pairs = [];
+  const seen = new Set();
+  input.pairs.forEach((p, i) => {
+    if (!p || !Array.isArray(p.from) || !Array.isArray(p.to) || p.from.length !== 2 || p.to.length !== 2) {
+      throw new Error('Invalid pin');
+    }
+    const r1 = Number(p.from[0]), c1 = Number(p.from[1]);
+    const r2 = Number(p.to[0]), c2 = Number(p.to[1]);
+    if (![r1, c1, r2, c2].every(v => Number.isInteger(v) && v >= 0 && v < size)) throw new Error('Invalid pin');
+    const a = r1 * size + c1, b = r2 * size + c2;
+    if (a === b || seen.has(a) || seen.has(b)) throw new Error('Invalid pin');
+    seen.add(a); seen.add(b);
+    const id = String(p.id == null ? LETTERS[i] : p.id);
+    pairs.push({ id, a, b });
+    pinAt[a] = i; pinAt[b] = i;
+  });
+  if (pairs.length > 14) throw new Error('Too many pairs');
+  const neighbors = new Array(n);
+  for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) {
+    const cell = r * size + c, list = [];
+    if (r > 0) list.push(cell - size);
+    if (r + 1 < size) list.push(cell + size);
+    if (c > 0) list.push(cell - 1);
+    if (c + 1 < size) list.push(cell + 1);
+    neighbors[cell] = list;
+  }
+  return { size, n, pairs, pinAt, neighbors };
+}
+
+/*
+ * The search is a generator.  Its recursion and all occupancy changes stay
+ * alive while the driver yields to the browser between small slices of work.
+ */
+class GeneratorSolver {
+  constructor(input, options) {
+    const b = input && input.pinAt && input.neighbors ? input : normaliseBoard(input);
+    this.b = b;
+    this.n = b.size;
+    this.N = b.n;
+    this.k = b.pairs.length;
+    this.started = options && options.started != null ? options.started : clock();
+    this.deadline = options && options.deadline != null ? options.deadline : this.started + TIME_LIMIT - 100;
+    this.stopAfterFirst = !!(options && options.stopAfterFirst);
+    this.orderMode = (options && options.orderMode) || 'longest';
+    this.occ = new Int16Array(this.N); // zero is empty; otherwise pair + 1
+    this.routes = new Array(this.k).fill(null);
+    this.best = null;
+    this.nodes = 0;
+    this.used = 0;
+    this.timedOut = false;
+    this.cancelled = false;
+    this.activePair = -1;
+    this.activePath = null;
+    this.seen = new Int32Array(this.N);
+    this.distBuf = new Int16Array(this.N);
+    this.queue = new Int16Array(this.N);
+    this.stamp = 0;
+  }
+
+  *tick() {
+    this.nodes++;
+    if ((this.nodes & 31) === 0) {
+      if (clock() >= this.deadline) this.timedOut = true;
+      yield;
+    }
+  }
+
+  // Distances from target in a relaxed graph.  extra is the current tip and
+  // is allowed even though it is occupied by the path being extended.
+  bfs(target, pair, extra) {
+    if (this.occ[target] !== 0) return -1;
+    if (this.stamp >= 2147483000) { this.seen.fill(0); this.stamp = 0; }
+    const stamp = ++this.stamp;
+    const q = this.queue, seen = this.seen, dist = this.distBuf;
+    let head = 0, tail = 0;
+    q[tail++] = target; seen[target] = stamp; dist[target] = 0;
+    const pinAt = this.b.pinAt, occ = this.occ, neighbors = this.b.neighbors;
+    while (head < tail) {
+      const cell = q[head++], d = dist[cell] + 1;
+      const list = neighbors[cell];
+      for (let j = 0; j < list.length; j++) {
+        const nb = list[j];
+        if (seen[nb] === stamp) continue;
+        if (nb !== extra) {
+          if (occ[nb] !== 0) continue;
+          const owner = pinAt[nb];
+          if (owner >= 0 && owner !== pair) continue;
+        }
+        seen[nb] = stamp; dist[nb] = d; q[tail++] = nb;
+      }
+    }
+    return seen[extra] === stamp ? dist[extra] : -1;
+  }
+
+  // A cheap global terminal-component check, followed by a separate BFS for
+  // each remaining pair (other pins are obstacles for that pair).
+  analyze(mask) {
+    const dist = new Array(this.k).fill(-1);
+    let lower = 0;
+    eachBit(mask, i => {
+      if (dist[i] >= 0 || lower < 0) return;
+      const p = this.b.pairs[i];
+      if (this.occ[p.a] !== 0 || this.occ[p.b] !== 0) { lower = -1; return; }
+      const d = this.bfs(p.b, i, p.a);
+      if (d < 0) { lower = -1; return; }
+      dist[i] = d + 1;
+      lower += d + 1;
+    });
+    if (lower < 0) return null;
+    if (this.best && this.used + lower >= this.best.total) return null;
+    if (!this.componentsOK(mask)) return null;
+    return { dist, lower };
+  }
+
+  componentsOK(mask) {
+    if (this.stamp >= 2147483000) { this.seen.fill(0); this.stamp = 0; }
+    const stamp = ++this.stamp;
+    const seen = this.seen, q = this.queue, occ = this.occ;
+    const pinAt = this.b.pinAt, neighbors = this.b.neighbors;
+    for (let start = 0; start < this.N; start++) {
+      if (seen[start] === stamp) continue;
+      const startPin = pinAt[start];
+      if (occ[start] !== 0 || (startPin >= 0 && !(mask & bit(startPin)))) continue;
+      let head = 0, tail = 0, once = 0, twice = 0;
+      q[tail++] = start; seen[start] = stamp;
+      while (head < tail) {
+        const cell = q[head++], owner = pinAt[cell];
+        if (owner >= 0 && (mask & bit(owner))) {
+          const b = bit(owner);
+          if (once & b) twice |= b; else once |= b;
+        }
+        const list = neighbors[cell];
+        for (let j = 0; j < list.length; j++) {
+          const nb = list[j];
+          if (seen[nb] === stamp || occ[nb] !== 0) continue;
+          const other = pinAt[nb];
+          if (other >= 0 && !(mask & bit(other))) continue;
+          seen[nb] = stamp; q[tail++] = nb;
+        }
+      }
+      // One terminal without its partner in this component can never connect.
+      if ((once & ~twice & mask) !== 0) return false;
+    }
+    return true;
+  }
+
+  degree(cell, pair) {
+    const partner = this.b.pairs[pair].a === cell ? this.b.pairs[pair].b : this.b.pairs[pair].a;
+    let d = 0;
+    const list = this.b.neighbors[cell];
+    for (let j = 0; j < list.length; j++) {
+      const nb = list[j];
+      if (nb === partner || (this.occ[nb] === 0 && this.b.pinAt[nb] < 0)) d++;
+    }
+    return d;
+  }
+
+  choosePair(mask, dist) {
+    if (this.orderMode === 'reverse' || this.orderMode === 'forward') {
+      if (this.orderMode === 'reverse') {
+        for (let i = this.k - 1; i >= 0; i--) if (mask & bit(i)) return i;
+      } else {
+        for (let i = 0; i < this.k; i++) if (mask & bit(i)) return i;
+      }
+      return -1;
+    }
+    if (this.orderMode === 'degree') {
+      let chosen = -1, bestDegree = -1;
+      eachBit(mask, i => {
+        const p = this.b.pairs[i], d = this.degree(p.a, i) + this.degree(p.b, i);
+        if (d > bestDegree) { bestDegree = d; chosen = i; }
+      });
+      return chosen;
+    }
+    if (this.orderMode === 'constrained') {
+      let chosen = -1, bestScore = Infinity;
+      eachBit(mask, i => {
+        const p = this.b.pairs[i];
+        const degrees = this.degree(p.a, i) + this.degree(p.b, i);
+        const score = degrees * 1000 + dist[i] * 10 + manhattan(p.a, p.b, this.n);
+        if (score < bestScore) { bestScore = score; chosen = i; }
+      });
+      return chosen;
+    }
+    let chosen = -1, bestDistance = -1;
+    eachBit(mask, i => {
+      // Long paths constrain the remaining board more than short ones.
+      if (dist[i] > bestDistance) { bestDistance = dist[i]; chosen = i; }
+    });
+    return chosen;
+  }
+
+  recordBest() {
+    let total = 0;
+    for (let i = 0; i < this.k; i++) {
+      if (!this.routes[i]) return;
+      total += this.routes[i].length;
+    }
+    if (!this.best || total < this.best.total) {
+      this.best = { total, paths: this.routes.map(path => path.slice()), ms: clock() - this.started };
+      this.improved = false;
+    }
+  }
+
+  view() {
+    const out = new Array(this.k).fill(null);
+    for (let i = 0; i < this.k; i++) {
+      if (this.routes[i]) out[i] = this.routes[i].slice();
+      else if (this.activePair === i && this.activePath) out[i] = this.activePath.slice();
+    }
+    return out;
+  }
+
+  *search(mask) {
+    if (this.timedOut || this.cancelled) return;
+    if (mask === 0) {
+      this.recordBest();
+      yield; // let the driver observe a solution before continuing
+      return;
+    }
+    const info = this.analyze(mask);
+    if (!info) return;
+    const chosen = this.choosePair(mask, info.dist);
+    if (chosen < 0) return;
+    yield* this.routePair(chosen, mask, info);
+  }
+
+  *routePair(pair, mask, info) {
+    const p = this.b.pairs[pair];
+    const otherMask = mask & ~bit(pair);
+    let otherLower = 0;
+    eachBit(otherMask, i => { otherLower += info.dist[i]; });
+    const minimum = info.dist[pair];
+    for (let limit = minimum; limit <= this.N; limit++) {
+      if (this.timedOut || this.cancelled) return;
+      if (this.best && this.used + minimum + otherLower >= this.best.total) return;
+      const path = [p.a];
+      this.occ[p.a] = pair + 1;
+      this.used++;
+      this.activePair = pair;
+      this.activePath = path;
+      yield* this.extend(pair, otherMask, limit, otherLower, path);
+      // Normally extend has already unwound to [a].  This also makes early
+      // exits safe without disturbing any nested route's occupancy.
+      while (path.length > 1) {
+        const cell = path.pop();
+        if (this.occ[cell] === pair + 1) { this.occ[cell] = 0; this.used--; }
+      }
+      if (this.occ[p.a] === pair + 1) { this.occ[p.a] = 0; this.used--; }
+      this.activePair = -1; this.activePath = null;
+      if (this.stopAfterFirst && this.best) return;
+    }
+  }
+
+  *extend(pair, otherMask, limit, otherLower, path) {
+    if (this.timedOut || this.cancelled) return;
+    const p = this.b.pairs[pair], target = p.b;
+    const cur = path[path.length - 1];
+    this.activePair = pair; this.activePath = path;
+    if (cur === target) {
+      this.routes[pair] = path.slice();
+      yield* this.search(otherMask);
+      this.routes[pair] = null;
+      this.activePair = pair; this.activePath = path;
+      return;
+    }
+    yield* this.tick();
+    if (this.timedOut || this.cancelled) return;
+    const distance = this.bfs(target, pair, cur);
+    if (distance < 0) return;
+    if (path.length + distance > limit) return;
+    if (this.best && this.used + distance + otherLower >= this.best.total) return;
+    const stamp = this.stamp, seen = this.seen, dist = this.distBuf;
+    const candidates = [];
+    const list = this.b.neighbors[cur];
+    for (let j = 0; j < list.length; j++) {
+      const nb = list[j];
+      if (nb !== target) {
+        if (this.occ[nb] !== 0 || this.b.pinAt[nb] >= 0) continue;
+      }
+      if (seen[nb] !== stamp) continue;
+      const d = dist[nb];
+      if (d < 0) continue;
+      candidates.push({ cell: nb, d, order: j });
+    }
+    candidates.sort((a, b) => a.d - b.d || a.order - b.order);
+    for (let j = 0; j < candidates.length; j++) {
+      const candidate = candidates[j], nb = candidate.cell;
+      if (path.length + 1 + candidate.d > limit) continue;
+      if (this.best && this.used + 1 + candidate.d + otherLower >= this.best.total) continue;
+      path.push(nb); this.occ[nb] = pair + 1; this.used++;
+      yield* this.extend(pair, otherMask, limit, otherLower, path);
+      path.pop();
+      if (this.occ[nb] === pair + 1) { this.occ[nb] = 0; this.used--; }
+      if (this.timedOut || this.cancelled || (this.stopAfterFirst && this.best)) return;
+    }
+  }
+
+  *run() {
+    yield* this.search((1 << this.k) - 1);
+  }
+}
+
+function shortestPathForPair(board, occ, pair) {
+  const p = board.pairs[pair], start = p.a, target = p.b, N = board.n;
+  const previous = new Int16Array(N), queue = new Int16Array(N);
+  previous.fill(-1);
+  let head = 0, tail = 0;
+  queue[tail++] = start; previous[start] = start;
+  while (head < tail) {
+    const cell = queue[head++], list = board.neighbors[cell];
+    for (let j = 0; j < list.length; j++) {
+      const nb = list[j];
+      if (previous[nb] !== -1) continue;
+      if (occ[nb] !== 0) continue;
+      const owner = board.pinAt[nb];
+      if (owner >= 0 && owner !== pair) continue;
+      previous[nb] = cell; queue[tail++] = nb;
+      if (nb === target) {
+        const path = [];
+        let cur = target;
+        while (true) {
+          path.push(cur);
+          if (cur === start) break;
+          cur = previous[cur];
+          if (cur < 0) return null;
+        }
+        path.reverse(); return path;
+      }
+    }
+  }
+  return null;
+}
+
+function improveBest(solver) {
+  if (!solver.best || solver.improved) return;
+  solver.improved = true;
+  const board = solver.b, paths = solver.best.paths.map(path => path.slice());
+  const occ = new Int16Array(board.n);
+  for (let i = 0; i < paths.length; i++) for (const cell of paths[i]) occ[cell] = i + 1;
+  let changedOverall = false;
+  for (let pass = 0; pass < 6; pass++) {
+    let changed = false;
+    for (let step = 0; step < paths.length; step++) {
+      const i = pass % 2 ? paths.length - 1 - step : step;
+      const old = paths[i];
+      for (const cell of old) occ[cell] = 0;
+      const shorter = shortestPathForPair(board, occ, i);
+      if (shorter && shorter.length < old.length) { paths[i] = shorter; changed = true; changedOverall = true; }
+      for (const cell of paths[i]) occ[cell] = i + 1;
+    }
+    if (!changed) break;
+  }
+  if (changedOverall) {
+    solver.best.paths = paths;
+    solver.best.total = paths.reduce((sum, path) => sum + path.length, 0);
+  }
+}
+
+function resultForSolver(solver) {
+  const paths = {};
+  if (solver.best) {
+    improveBest(solver);
+    solver.b.pairs.forEach((p, i) => {
+      paths[p.id] = solver.best.paths[i].map(cell => rcOf(cell, solver.n));
+    });
+  }
+  return { solved: !!solver.best, ms: Math.max(0, Math.round(clock() - solver.started)), paths };
+}
+
+function nextFrame() {
+  return new Promise(resolve => {
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => resolve());
+    else setTimeout(resolve, 0);
+  });
+}
+function yieldTask() { return new Promise(resolve => setTimeout(resolve, 0)); }
+
+async function driveSolver(solver, options) {
+  const generator = solver.run();
+  const animated = !!(options && options.animated);
+  const slice = animated ? 9 : 12;
+  let lastViewNodes = -1;
+  while (!solver.timedOut && !solver.cancelled && clock() < solver.deadline) {
+    const sliceStart = clock();
+    let done = false;
+    while (clock() - sliceStart < slice) {
+      if (solver.timedOut || solver.cancelled || clock() >= solver.deadline) break;
+      const step = generator.next();
+      if (step.done) { done = true; break; }
+      if (solver.best && solver.stopAfterFirst) return resultForSolver(solver);
+    }
+    if (animated && solver.nodes !== lastViewNodes && options.onView) {
+      options.onView(solver.view());
+      lastViewNodes = solver.nodes;
+    }
+    if (done) break;
+    if (solver.timedOut || solver.cancelled || clock() >= solver.deadline) break;
+    if (animated) await nextFrame(); else await yieldTask();
+  }
+  if (animated && options.onView && solver.nodes !== lastViewNodes) options.onView(solver.view());
+  return resultForSolver(solver);
+}
+
+function randomBoard(size) {
+  size = Number(size);
+  if (!Number.isFinite(size)) size = 8;
+  size = Math.max(5, Math.min(14, Math.round(size)));
+  const N = size * size;
+  const maxPairs = Math.min(14, Math.floor(N / 6));
+  const minPairs = Math.min(2, maxPairs);
+  const pairCount = minPairs + Math.floor(Math.random() * (maxPairs - minPairs + 1));
+  let order = [];
+  for (let r = 0; r < size; r++) {
+    if (r % 2 === 0) for (let c = 0; c < size; c++) order.push([r, c]);
+    else for (let c = size - 1; c >= 0; c--) order.push([r, c]);
+  }
+  const transform = Math.floor(Math.random() * 8);
+  order = order.map(([r, c]) => {
+    switch (transform) {
+      case 1: return [c, size - 1 - r];
+      case 2: return [size - 1 - r, size - 1 - c];
+      case 3: return [size - 1 - c, r];
+      case 4: return [r, size - 1 - c];
+      case 5: return [size - 1 - r, c];
+      case 6: return [c, r];
+      case 7: return [size - 1 - c, size - 1 - r];
+      default: return [r, c];
+    }
+  });
+  if (Math.random() < 0.5) order.reverse();
+
+  let lengths, gaps, total, offset;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    lengths = new Array(pairCount); gaps = new Array(Math.max(0, pairCount - 1)).fill(0);
+    total = 0;
+    for (let i = 0; i < pairCount; i++) {
+      lengths[i] = 2 + Math.floor(Math.random() * 5);
+      total += lengths[i];
+      if (i) { gaps[i - 1] = Math.floor(Math.random() * 4); total += gaps[i - 1]; }
+    }
+    if (total <= N) { offset = Math.floor(Math.random() * (N - total + 1)); break; }
+  }
+  if (total > N) {
+    lengths = new Array(pairCount).fill(2); gaps = new Array(Math.max(0, pairCount - 1)).fill(0);
+    total = pairCount * 2; offset = 0;
+  }
+  const pairs = [];
+  let cursor = offset;
+  for (let i = 0; i < pairCount; i++) {
+    if (i) cursor += gaps[i - 1];
+    const path = order.slice(cursor, cursor + lengths[i]);
+    cursor += lengths[i];
+    let from = path[0], to = path[path.length - 1];
+    if (Math.random() < 0.5) { const tmp = from; from = to; to = tmp; }
+    pairs.push({ id: LETTERS[i], from, to });
+  }
+  return { size, pairs };
+}
+
+// The rest of the file is the screen and its pointer controls.
+if (typeof document !== 'undefined') {
+  const canvas = document.getElementById('board');
+  const stage = document.getElementById('stage');
+  const statusEl = document.getElementById('status');
+  const sizeEl = document.getElementById('size');
+  let ctx = null;
+  try { ctx = canvas.getContext ? canvas.getContext('2d') : null; } catch (_) { /* no canvas in a DOM shim */ }
+  let board = null;
+  let routes = [];
+  let hand = null;
+  let searchView = null;
+  let currentRun = 0;
+  let activeSolver = null;
+  let cssSize = 0;
+  let dpr = 1;
+  let pulseStart = 0;
+  let pulseFrame = 0;
+  let manualStarted = 0;
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.className = kind || '';
+  }
+  function colorFor(i) {
+    const idIndex = LETTERS.indexOf(board.pairs[i].id);
+    return COLORS[(idIndex >= 0 ? idIndex : i) % COLORS.length];
+  }
+  function emptyRoutes() { return new Array(board ? board.pairs.length : 0).fill(null); }
+  function totalWire(paths) {
+    let total = 0;
+    for (const path of paths) if (path) total += path.length;
+    return total;
+  }
+  function allRouted() {
+    return board && routes.length === board.pairs.length && routes.every(Boolean);
+  }
+  function invalidateSolver() {
+    currentRun++;
+    if (activeSolver) activeSolver.cancelled = true;
+    activeSolver = null;
+  }
+  function resizeCanvas() {
+    if (!stage) return;
+    const style = getComputedStyle(stage);
+    const availableW = stage.clientWidth - parseFloat(style.paddingLeft || 0) - parseFloat(style.paddingRight || 0);
+    const availableH = stage.clientHeight - parseFloat(style.paddingTop || 0) - parseFloat(style.paddingBottom || 0);
+    cssSize = Math.max(1, Math.floor(Math.min(availableW, availableH)));
+    dpr = Math.min(3, (typeof devicePixelRatio === 'number' ? devicePixelRatio : 1) || 1);
+    canvas.style.width = cssSize + 'px'; canvas.style.height = cssSize + 'px';
+    canvas.width = Math.max(1, Math.round(cssSize * dpr));
+    canvas.height = Math.max(1, Math.round(cssSize * dpr));
+    draw();
+  }
+  function center(cell) {
+    const n = board.size, cellSize = cssSize / n;
+    return [(cell % n + 0.5) * cellSize, (Math.floor(cell / n) + 0.5) * cellSize];
+  }
+  function strokeWire(path, color, cellSize, pulseScale, alpha) {
+    if (!path || path.length < 2) return;
+    ctx.save();
+    ctx.globalAlpha = alpha == null ? 1 : alpha;
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.strokeStyle = color; ctx.lineWidth = Math.max(2, cellSize * 0.22 * pulseScale);
+    ctx.shadowColor = color; ctx.shadowBlur = cellSize * (0.22 + 0.18 * (pulseScale - 1));
+    ctx.beginPath();
+    const first = center(path[0]); ctx.moveTo(first[0], first[1]);
+    for (let i = 1; i < path.length; i++) { const p = center(path[i]); ctx.lineTo(p[0], p[1]); }
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = '#ffffff'; ctx.globalAlpha = 0.13 * (alpha == null ? 1 : alpha);
+    ctx.lineWidth = Math.max(1, cellSize * 0.055 * pulseScale); ctx.stroke();
+    ctx.restore();
+  }
+  function draw() {
+    if (!ctx || !board || !cssSize) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssSize, cssSize);
+    ctx.fillStyle = '#09111f'; ctx.fillRect(0, 0, cssSize, cssSize);
+    const n = board.size, cellSize = cssSize / n;
+    ctx.strokeStyle = 'rgba(148,163,184,0.14)'; ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let i = 0; i <= n; i++) {
+      const p = Math.round(i * cellSize) + 0.5;
+      ctx.moveTo(p, 0); ctx.lineTo(p, cssSize); ctx.moveTo(0, p); ctx.lineTo(cssSize, p);
+    }
+    ctx.stroke();
+    let paths = searchView ? searchView.slice() : routes.slice();
+    if (hand) paths[hand.pair] = hand.cells;
+    let pulseScale = 1;
+    if (pulseStart) {
+      const t = Math.min(1, (clock() - pulseStart) / 700);
+      pulseScale = 1 + 0.38 * Math.sin(Math.PI * t);
+    }
+    for (let i = 0; i < paths.length; i++) {
+      if (paths[i]) strokeWire(paths[i], colorFor(i), cellSize, pulseScale, searchView ? 0.82 : 1);
+    }
+    for (let i = 0; i < board.pairs.length; i++) {
+      const p = board.pairs[i], color = colorFor(i);
+      for (const cell of [p.a, p.b]) {
+        const x = (cell % n + 0.5) * cellSize, y = (Math.floor(cell / n) + 0.5) * cellSize;
+        const radius = cellSize * 0.29;
+        ctx.save(); ctx.shadowColor = color; ctx.shadowBlur = cellSize * 0.35;
+        ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x, y, radius, 0, Math.PI * 2); ctx.fill();
+        ctx.shadowBlur = 0; ctx.lineWidth = Math.max(1, cellSize * 0.035);
+        ctx.strokeStyle = 'rgba(255,255,255,0.65)'; ctx.stroke();
+        ctx.fillStyle = '#07111f'; ctx.font = `700 ${Math.max(8, cellSize * 0.36)}px ui-monospace, monospace`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(board.pairs[i].id, x, y + 0.5);
+        ctx.restore();
+      }
+    }
+  }
+  function startPulse() {
+    pulseStart = clock();
+    if (pulseFrame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(pulseFrame);
+    const tick = () => {
+      if (!pulseStart) return;
+      if (clock() - pulseStart >= 700) { pulseStart = 0; pulseFrame = 0; draw(); return; }
+      draw();
+      if (typeof requestAnimationFrame === 'function') pulseFrame = requestAnimationFrame(tick);
+      else pulseFrame = setTimeout(tick, 16);
+    };
+    if (typeof requestAnimationFrame === 'function') pulseFrame = requestAnimationFrame(tick);
+    else pulseFrame = setTimeout(tick, 16);
+  }
+  function loadBoard(input) {
+    invalidateSolver();
+    board = normaliseBoard(input);
+    routes = emptyRoutes(); hand = null; searchView = null; pulseStart = 0; manualStarted = 0;
+    sizeEl.value = String(board.size);
+    setStatus('READY'); resizeCanvas(); draw();
+  }
+  function eventCell(event) {
+    if (!board) return -1;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return -1;
+    const x = (event.clientX - rect.left) / rect.width, y = (event.clientY - rect.top) / rect.height;
+    if (x < 0 || x >= 1 || y < 0 || y >= 1) return -1;
+    return Math.floor(y * board.size) * board.size + Math.floor(x * board.size);
+  }
+  function occupiedByOther(cell, pair) {
+    for (let i = 0; i < routes.length; i++) {
+      if (i !== pair && routes[i] && routes[i].includes(cell)) return true;
+    }
+    return false;
+  }
+  function canEnterHand(cell, pair) {
+    const owner = board.pinAt[cell], p = board.pairs[pair];
+    if (owner >= 0 && owner !== pair) return false;
+    if (owner === pair && cell !== p.a && cell !== p.b) return false;
+    return !occupiedByOther(cell, pair);
+  }
+  function advanceHand(cell) {
+    if (!hand || cell < 0) return;
+    const cells = hand.cells, tip = cells[cells.length - 1], pair = hand.pair, p = board.pairs[pair];
+    const partner = p.a === cells[0] ? p.b : p.a;
+    if (cell === tip) return;
+    const old = cells.indexOf(cell);
+    if (old >= 0) { cells.length = old + 1; return; }
+    if (tip === partner || !adjacent(tip, cell, board.size) || !canEnterHand(cell, pair)) return;
+    cells.push(cell);
+  }
+  function finishHand(event, cancelled) {
+    if (!hand || (event && event.pointerId !== hand.pointerId)) return;
+    if (!cancelled && event) advanceHand(eventCell(event));
+    const pair = hand.pair, cells = hand.cells, p = board.pairs[pair];
+    const partner = p.a === cells[0] ? p.b : p.a;
+    if (!cancelled && cells[cells.length - 1] === partner) routes[pair] = cells.slice();
+    else routes[pair] = null;
+    hand = null; searchView = null;
+    if (allRouted()) {
+      const ms = manualStarted ? Math.max(0, Math.round(clock() - manualStarted)) : 0;
+      setStatus('ROUTED — ' + ms + ' ms — ' + totalWire(routes) + ' cells', 'routed');
+      manualStarted = 0; startPulse();
+    } else setStatus('READY');
+    draw();
+  }
+  async function runSolver(animated) {
+    if (!board) loadBoard(randomBoard(Number(sizeEl.value) || 8));
+    invalidateSolver();
+    const token = currentRun;
+    routes = emptyRoutes(); hand = null; searchView = null; pulseStart = 0; manualStarted = 0;
+    setStatus('ROUTING…'); draw();
+    const overallStarted = clock(), overallDeadline = overallStarted + TIME_LIMIT - 100;
+    const modes = ['reverse', 'degree', 'longest', 'constrained', 'forward', 'longest'];
+    let solver = null, result = null;
+    for (let attempt = 0; attempt < modes.length; attempt++) {
+      if (token !== currentRun) return result || { solved: false, ms: 0, paths: {} };
+      const remaining = overallDeadline - clock();
+      if (remaining <= 0) break;
+      const last = attempt === modes.length - 1;
+      const budget = last ? remaining : (attempt < 3 ? 1800 : 900);
+      solver = new GeneratorSolver(board, {
+        started: overallStarted, deadline: Math.min(overallDeadline, clock() + budget),
+        stopAfterFirst: true, orderMode: modes[attempt]
+      });
+      activeSolver = solver;
+      result = await driveSolver(solver, {
+        animated,
+        onView: view => { if (token === currentRun) { searchView = view; draw(); } }
+      });
+      if (activeSolver === solver) activeSolver = null;
+      if (token !== currentRun) return result;
+      if (solver.best) break;
+    }
+    if (!solver) return { solved: false, ms: Math.round(clock() - overallStarted), paths: {} };
+    if (solver.best) {
+      routes = solver.best.paths.map(path => path.slice()); searchView = null;
+      setStatus('ROUTED — ' + result.ms + ' ms — ' + solver.best.total + ' cells', 'routed');
+      startPulse();
+    } else {
+      routes = emptyRoutes(); searchView = null; setStatus('NO ROUTE FOUND', 'failed');
+    }
+    draw();
+    return result;
+  }
+
+  canvas.addEventListener('pointerdown', event => {
+    if (!board) return;
+    const cell = eventCell(event), pair = board.pinAt[cell];
+    if (pair < 0) return;
+    event.preventDefault(); invalidateSolver(); pulseStart = 0; searchView = null;
+    if (!manualStarted) manualStarted = clock();
+    routes[pair] = null; hand = { pair, cells: [cell], pointerId: event.pointerId };
+    if (canvas.setPointerCapture) canvas.setPointerCapture(event.pointerId);
+    setStatus('READY'); draw();
+  });
+  canvas.addEventListener('pointermove', event => {
+    if (!hand || event.pointerId !== hand.pointerId) return;
+    event.preventDefault();
+    if (event.getCoalescedEvents) {
+      const events = event.getCoalescedEvents();
+      if (events.length) for (const e of events) advanceHand(eventCell(e));
+      else advanceHand(eventCell(event));
+    } else advanceHand(eventCell(event));
+    draw();
+  });
+  canvas.addEventListener('pointerup', event => { event.preventDefault(); finishHand(event, false); });
+  canvas.addEventListener('pointercancel', event => { finishHand(event, true); });
+  document.getElementById('route-all').addEventListener('click', () => { runSolver(true); });
+  document.getElementById('new-board').addEventListener('click', () => loadBoard(randomBoard(Number(sizeEl.value) || 8)));
+  document.getElementById('clear').addEventListener('click', () => {
+    invalidateSolver(); routes = emptyRoutes(); hand = null; searchView = null; pulseStart = 0; manualStarted = 0;
+    setStatus('READY'); draw();
+  });
+  window.addEventListener('resize', resizeCanvas);
+  if (typeof ResizeObserver === 'function') new ResizeObserver(resizeCanvas).observe(stage);
+  window.router = {
+    load: loadBoard,
+    solve: () => runSolver(false),
+    random: randomBoard
+  };
+  sizeEl.value = '8';
+  loadBoard(randomBoard(8));
+  resizeCanvas();
+}
+</script>
+</body>
+</html>

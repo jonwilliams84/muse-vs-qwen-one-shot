@@ -1,0 +1,1421 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080d17">
+  <title>Marble Lab — Kinetic Playground</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #080d17;
+      --panel: rgba(15, 23, 38, .88);
+      --panel-strong: #111c2d;
+      --line: rgba(133, 160, 193, .14);
+      --muted: #71839d;
+      --text: #e7f0fb;
+      --cyan: #62e6dc;
+      --cyan-soft: rgba(98, 230, 220, .12);
+      --violet: #a88bfa;
+      --amber: #f5bd69;
+      --pink: #ef82b6;
+      --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      --sans: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; }
+    body {
+      background:
+        radial-gradient(ellipse at 50% -20%, rgba(43, 76, 119, .24), transparent 58%),
+        radial-gradient(ellipse at 100% 100%, rgba(63, 40, 105, .10), transparent 45%),
+        var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+    button, input { font: inherit; }
+    button { color: inherit; }
+    button:focus-visible, input:focus-visible {
+      outline: 2px solid var(--cyan);
+      outline-offset: 3px;
+    }
+    .ambient-grid {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: .22;
+      background-image:
+        linear-gradient(rgba(114, 148, 187, .035) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(114, 148, 187, .035) 1px, transparent 1px);
+      background-size: 48px 48px;
+      mask-image: linear-gradient(to bottom, black, transparent 85%);
+    }
+    .app {
+      position: relative;
+      width: min(1600px, 100%);
+      margin: 0 auto;
+      padding: 22px 28px 14px;
+    }
+    .topbar {
+      min-height: 58px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      margin-bottom: 18px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-mark {
+      width: 37px;
+      height: 37px;
+      border: 1px solid rgba(98, 230, 220, .46);
+      border-radius: 11px;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(145deg, rgba(98, 230, 220, .16), rgba(98, 230, 220, .02));
+      box-shadow: 0 0 24px rgba(98, 230, 220, .08), inset 0 0 16px rgba(98, 230, 220, .06);
+    }
+    .brand-mark span {
+      display: block;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 32% 28%, #efffff 0 8%, #62e6dc 25%, #287c91 68%, #102c42 100%);
+      box-shadow: 0 0 13px rgba(98, 230, 220, .55);
+    }
+    .brand-name { font-size: 16px; font-weight: 800; letter-spacing: .14em; line-height: 1.1; }
+    .brand-name span { color: var(--cyan); }
+    .brand-sub { margin-top: 5px; color: var(--muted); font: 9px var(--mono); letter-spacing: .16em; }
+    .top-status {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      color: #91a4bd;
+      font: 10px var(--mono);
+      letter-spacing: .11em;
+      white-space: nowrap;
+    }
+    .status-dot, .live-pill i {
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--cyan);
+      box-shadow: 0 0 10px var(--cyan);
+      animation: breathe 2.2s ease-in-out infinite;
+    }
+    .status-divider { width: 1px; height: 15px; background: var(--line); margin: 0 5px; }
+    .top-actions { display: flex; align-items: center; gap: 8px; }
+    .icon-button, .quiet-button {
+      border: 1px solid var(--line);
+      background: rgba(18, 29, 46, .72);
+      border-radius: 8px;
+      cursor: pointer;
+      transition: border-color .18s, background .18s, transform .18s;
+    }
+    .icon-button:hover, .quiet-button:hover { border-color: rgba(98, 230, 220, .45); background: rgba(28, 46, 65, .9); }
+    .icon-button:active, .quiet-button:active { transform: translateY(1px); }
+    .icon-button {
+      height: 34px;
+      min-width: 34px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 0 10px;
+      color: #a9bad0;
+      font: 10px var(--mono);
+      letter-spacing: .06em;
+    }
+    .icon-button svg { width: 15px; height: 15px; }
+    .quiet-button { height: 34px; padding: 0 13px; color: #a9bad0; font: 10px var(--mono); letter-spacing: .06em; }
+    .workspace {
+      display: grid;
+      grid-template-columns: 238px minmax(390px, 1fr) 224px;
+      gap: 16px;
+      align-items: start;
+    }
+    .panel, .stage-card {
+      border: 1px solid var(--line);
+      background: var(--panel);
+      border-radius: 13px;
+      box-shadow: 0 16px 50px rgba(0, 0, 0, .16);
+    }
+    .panel { overflow: hidden; }
+    .panel-section { padding: 17px 17px; border-bottom: 1px solid var(--line); }
+    .panel-section:last-child { border-bottom: 0; }
+    .eyebrow, .section-heading, .score-label, .metric span, .score-row, .stage-meta, .stage-footer, .footer {
+      font-family: var(--mono);
+      letter-spacing: .1em;
+    }
+    .eyebrow { color: var(--cyan); font-size: 9px; margin-bottom: 22px; }
+    .section-heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      color: #8296b1;
+      font-size: 9px;
+      line-height: 1.4;
+    }
+    .section-heading > span:last-child { color: #566b85; font-size: 8px; }
+    .score-label { color: var(--muted); font-size: 9px; }
+    .score {
+      margin-top: 5px;
+      color: #f2f7ff;
+      font: 300 37px var(--mono);
+      letter-spacing: .04em;
+      line-height: 1.15;
+      text-shadow: 0 0 24px rgba(98, 230, 220, .12);
+    }
+    .score-delta { min-height: 16px; margin-top: 4px; color: var(--cyan); font: 11px var(--mono); opacity: .75; }
+    .combo-card { padding: 16px 17px 17px; background: linear-gradient(135deg, rgba(98, 230, 220, .055), transparent 70%); }
+    #comboState { color: var(--cyan) !important; }
+    .combo-value { display: flex; align-items: baseline; gap: 4px; margin-top: 8px; line-height: 1; }
+    .combo-x { color: var(--cyan); font: 22px var(--mono); }
+    #combo { font: 300 48px var(--mono); letter-spacing: -.08em; }
+    .combo-track { height: 4px; margin-top: 13px; overflow: hidden; border-radius: 4px; background: rgba(112, 143, 177, .14); }
+    #comboFill { width: 100%; height: 100%; transform: scaleX(0); transform-origin: left; background: linear-gradient(90deg, var(--cyan), var(--violet)); box-shadow: 0 0 12px var(--cyan); transition: transform .08s linear; }
+    .combo-caption { margin-top: 10px; color: #5e738e; font: 8px/1.6 var(--mono); letter-spacing: .06em; }
+    .drop-section { padding-top: 16px; padding-bottom: 16px; }
+    .keycap, kbd {
+      display: inline-grid;
+      place-items: center;
+      min-width: 18px;
+      height: 18px;
+      padding: 0 4px;
+      border: 1px solid rgba(139, 166, 196, .22);
+      border-radius: 4px;
+      color: #7890ab !important;
+      background: rgba(126, 155, 188, .06);
+      font: 9px var(--mono) !important;
+      box-shadow: 0 2px 0 rgba(0, 0, 0, .2);
+    }
+    .primary-button {
+      width: 100%;
+      min-height: 60px;
+      margin-top: 13px;
+      padding: 11px 12px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-align: left;
+      border: 1px solid rgba(98, 230, 220, .58);
+      border-radius: 9px;
+      background: linear-gradient(135deg, #62e6dc, #43bcb9);
+      color: #07242b;
+      cursor: pointer;
+      box-shadow: 0 7px 22px rgba(44, 190, 184, .13), inset 0 1px 0 rgba(255, 255, 255, .35);
+      transition: transform .16s, box-shadow .16s, filter .16s;
+    }
+    .primary-button:hover { transform: translateY(-2px); filter: brightness(1.08); box-shadow: 0 10px 28px rgba(44, 190, 184, .22); }
+    .primary-button:active { transform: translateY(1px); }
+    .primary-button strong { display: block; font-size: 11px; letter-spacing: .055em; }
+    .primary-button small { display: block; margin-top: 4px; font: 8px var(--mono); letter-spacing: .12em; opacity: .65; }
+    .button-icon { width: 25px; height: 25px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 7px; background: rgba(5, 42, 47, .13); }
+    .button-icon svg { width: 16px; height: 16px; }
+    .button-arrow { margin-left: auto; font-size: 18px; font-weight: 300; }
+    .secondary-button {
+      width: 100%;
+      margin-top: 8px;
+      padding: 9px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      background: rgba(112, 143, 177, .045);
+      color: #9aacc2;
+      cursor: pointer;
+      font: 9px var(--mono);
+      letter-spacing: .07em;
+      transition: background .18s, border-color .18s;
+    }
+    .secondary-button:hover { background: rgba(98, 230, 220, .08); border-color: rgba(98, 230, 220, .3); }
+    .controls-section { padding-top: 16px; padding-bottom: 14px; }
+    .flipper-row { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 12px; }
+    .flipper-button {
+      min-width: 0;
+      padding: 9px 7px;
+      border: 1px solid rgba(245, 189, 105, .22);
+      border-radius: 7px;
+      background: rgba(245, 189, 105, .055);
+      color: #c5b28e;
+      cursor: pointer;
+      font: 8px var(--mono);
+      letter-spacing: .04em;
+      touch-action: none;
+      user-select: none;
+    }
+    .flipper-button:hover, .flipper-button.active { background: rgba(245, 189, 105, .18); border-color: rgba(245, 189, 105, .65); color: var(--amber); }
+    .flipper-button span { margin-right: 4px; font-size: 13px; }
+    .flipper-button kbd { float: right; min-width: 15px; height: 15px; padding: 0 2px; font-size: 8px !important; }
+    .nudge-button {
+      width: 100%;
+      margin-top: 8px;
+      padding: 9px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      background: transparent;
+      color: #91a5be;
+      cursor: pointer;
+      font: 9px var(--mono);
+      letter-spacing: .06em;
+    }
+    .nudge-button:hover { color: var(--cyan); border-color: rgba(98, 230, 220, .35); }
+    .toggle-row { position: relative; display: flex; align-items: center; justify-content: space-between; margin-top: 15px; cursor: pointer; }
+    .toggle-row strong { display: block; color: #b2c1d3; font-size: 11px; font-weight: 500; }
+    .toggle-row small { display: block; margin-top: 4px; color: #5f738d; font: 8px var(--mono); }
+    .toggle-row input { position: absolute; opacity: 0; pointer-events: none; }
+    .toggle { position: relative; width: 30px; height: 17px; border-radius: 20px; background: #26364a; transition: background .2s; }
+    .toggle::after { content: ""; position: absolute; top: 3px; left: 3px; width: 11px; height: 11px; border-radius: 50%; background: #7890a9; transition: transform .2s, background .2s; }
+    .toggle-row input:checked + .toggle { background: rgba(98, 230, 220, .28); }
+    .toggle-row input:checked + .toggle::after { transform: translateX(13px); background: var(--cyan); box-shadow: 0 0 9px rgba(98, 230, 220, .5); }
+    .stage-card { display: flex; flex-direction: column; min-width: 0; overflow: hidden; background: #0c1422; }
+    .stage-header { min-height: 48px; padding: 0 16px; display: flex; align-items: center; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--line); }
+    .stage-header > div { display: flex; align-items: center; gap: 12px; }
+    .live-pill { display: inline-flex; align-items: center; gap: 6px; color: var(--cyan); font: 8px var(--mono); letter-spacing: .1em; }
+    .live-pill i { width: 5px; height: 5px; }
+    .stage-title { color: #9aacc2; font: 9px var(--mono); letter-spacing: .1em; }
+    .stage-meta { color: #536a85; font-size: 8px; white-space: nowrap; }
+    .stage-meta span + span { padding-left: 12px; border-left: 1px solid var(--line); }
+    .canvas-wrap { position: relative; flex: none; min-height: 500px; height: clamp(500px, calc(100vh - 224px), 760px); max-height: 760px; overflow: hidden; background: #0b1320; }
+    #gameCanvas { display: block; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
+    .canvas-overlay { position: absolute; z-index: 2; pointer-events: none; display: flex; flex-direction: column; gap: 5px; color: #526b86; font: 8px var(--mono); letter-spacing: .14em; }
+    .canvas-overlay.top-left { top: 17px; left: 17px; }
+    .canvas-overlay.top-right { top: 17px; right: 17px; align-items: flex-end; }
+    .canvas-overlay.top-right > span:first-child { color: #a0b5cb; font-size: 18px; letter-spacing: .04em; }
+    .overlay-line { width: 35px; height: 1px; background: linear-gradient(90deg, var(--cyan), transparent); opacity: .55; }
+    .canvas-hint { position: absolute; z-index: 2; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 7px; white-space: nowrap; color: #617791; font: 8px var(--mono); letter-spacing: .1em; pointer-events: none; }
+    .canvas-hint .dot { color: #354b63; }
+    .mouse-icon { width: 10px; height: 13px; border: 1px solid #617791; border-radius: 5px; position: relative; }
+    .mouse-icon::after { content: ""; position: absolute; top: 2px; left: 4px; width: 1px; height: 3px; background: var(--cyan); }
+    .toast { position: absolute; z-index: 3; left: 50%; top: 21px; transform: translate(-50%, -8px); padding: 8px 12px; border: 1px solid rgba(98, 230, 220, .25); border-radius: 6px; background: rgba(12, 27, 39, .9); color: var(--cyan); font: 9px var(--mono); letter-spacing: .1em; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; white-space: nowrap; }
+    .toast.show { opacity: 1; transform: translate(-50%, 0); }
+    .stage-footer { min-height: 36px; padding: 0 15px; display: flex; align-items: center; gap: 14px; border-top: 1px solid var(--line); color: #617791; font-size: 8px; }
+    .stage-footer > span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+    .stage-footer .footer-right { margin-left: auto; color: #415a74; }
+    .legend-dot, .score-dot { display: inline-block; width: 5px; height: 5px; border-radius: 50%; }
+    .legend-dot.cyan, .score-dot.cyan { background: var(--cyan); box-shadow: 0 0 7px rgba(98, 230, 220, .5); }
+    .legend-dot.violet, .score-dot.violet { background: var(--violet); box-shadow: 0 0 7px rgba(168, 139, 250, .5); }
+    .legend-dot.amber, .score-dot.amber { background: var(--amber); box-shadow: 0 0 7px rgba(245, 189, 105, .5); }
+    .score-dot.white { background: #d6e5f5; }
+    .signal { color: var(--cyan) !important; font-size: 10px !important; animation: breathe 2.2s ease-in-out infinite; }
+    .metric-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 17px 10px; margin-top: 19px; }
+    .metric span { display: block; color: #627891; font-size: 8px; }
+    .metric strong { display: block; margin-top: 6px; color: #d5e3f2; font: 300 22px var(--mono); letter-spacing: -.04em; }
+    .metric:nth-child(2) strong, .metric:nth-child(3) strong { color: var(--cyan); }
+    .score-row { display: flex; align-items: center; justify-content: space-between; margin-top: 13px; color: #8296b0; font-size: 9px; letter-spacing: .04em; }
+    .score-row > span { display: flex; align-items: center; gap: 7px; }
+    .score-row strong { color: #b7c8da; font: 10px var(--mono); }
+    .audio-section { padding-bottom: 15px; }
+    #audioState { color: var(--cyan) !important; }
+    .audio-visual { display: flex; align-items: center; gap: 12px; margin-top: 17px; }
+    .audio-bars { height: 25px; display: flex; align-items: center; gap: 3px; }
+    .audio-bars span { display: block; width: 3px; height: 5px; border-radius: 2px; background: linear-gradient(to top, var(--cyan), var(--violet)); opacity: .75; transition: height .08s; }
+    #audioLabel { color: #647b95; font: 8px var(--mono); letter-spacing: .06em; }
+    .audio-section p { margin: 13px 0 0; color: #5c718b; font-size: 10px; line-height: 1.6; }
+    .tips ol { margin: 13px 0 0; padding-left: 17px; color: #7389a3; font-size: 10px; line-height: 1.85; }
+    .tips li::marker { color: var(--cyan); font-family: var(--mono); font-size: 9px; }
+    .footer { display: flex; justify-content: space-between; gap: 15px; padding: 15px 2px 0; color: #3e556e; font-size: 8px; }
+    @keyframes breathe { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
+    @media (max-width: 1180px) {
+      .workspace { grid-template-columns: 215px minmax(360px, 1fr) 195px; gap: 12px; }
+      .app { padding-left: 18px; padding-right: 18px; }
+      .panel-section { padding-left: 13px; padding-right: 13px; }
+      .combo-card { padding-left: 13px; padding-right: 13px; }
+      .stage-footer { gap: 9px; }
+      .stage-footer .footer-right { display: none; }
+    }
+    @media (max-width: 940px) {
+      .workspace { grid-template-columns: 210px minmax(350px, 1fr); }
+      .right-panel { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, 1fr); }
+      .right-panel .panel-section { border-bottom: 0; border-right: 1px solid var(--line); }
+      .right-panel .panel-section:last-child { border-right: 0; }
+      .metric-grid { gap: 12px; }
+      .score-row { margin-top: 9px; }
+      .audio-section p, .tips ol { display: none; }
+      .top-status { display: none; }
+    }
+    @media (max-width: 680px) {
+      .app { padding: 14px 12px; }
+      .topbar { margin-bottom: 12px; }
+      .brand-sub { display: none; }
+      .quiet-button { display: none; }
+      .workspace { display: flex; flex-direction: column; }
+      .stage-card { order: -1; width: 100%; }
+      .left-panel, .right-panel { width: 100%; }
+      .left-panel { display: grid; grid-template-columns: 1fr 1fr; }
+      .left-panel .panel-section { border-right: 1px solid var(--line); }
+      .left-panel .drop-section { grid-column: 1 / -1; }
+      .left-panel .controls-section { grid-column: 1 / -1; border-right: 0; }
+      .right-panel { display: grid; grid-template-columns: 1fr 1fr; }
+      .right-panel .panel-section:nth-child(2) { border-right: 0; }
+      .right-panel .panel-section:nth-child(n+3) { border-top: 1px solid var(--line); }
+      .canvas-wrap { min-height: 480px; height: 65vh; }
+      .stage-footer { gap: 8px; padding: 0 10px; }
+      .stage-footer > span:nth-child(3) { display: none; }
+      .footer { flex-wrap: wrap; }
+      .footer span:nth-child(2) { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="ambient-grid"></div>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark"><span></span></div>
+        <div>
+          <div class="brand-name">MARBLE<span>LAB</span></div>
+          <div class="brand-sub">KINETIC PLAYGROUND / EXPERIMENT 001</div>
+        </div>
+      </div>
+      <div class="top-status"><span class="status-dot"></span><span>SIMULATION LIVE</span><span class="status-divider"></span><span id="sessionClock">00:00</span></div>
+      <div class="top-actions">
+        <button id="soundBtn" class="icon-button" type="button" aria-label="Toggle sound" title="Toggle sound (M)">
+          <svg id="soundIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18 6a8.5 8.5 0 0 1 0 12"/></svg>
+          <span id="soundLabel">SOUND ON</span>
+        </button>
+        <button id="resetTop" class="quiet-button" type="button" title="Reset table (R)">RESET TABLE</button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <aside class="panel left-panel">
+        <section class="panel-section">
+          <div class="eyebrow">SESSION / 001</div>
+          <div class="score-label">TOTAL SCORE</div>
+          <div id="score" class="score">000000</div>
+          <div id="scoreDelta" class="score-delta">READY WHEN YOU ARE</div>
+        </section>
+        <section class="combo-card">
+          <div class="section-heading"><span>COMBO</span><span id="comboState">WARMING UP</span></div>
+          <div class="combo-value"><span class="combo-x">×</span><span id="combo">0</span></div>
+          <div class="combo-track"><div id="comboFill"></div></div>
+          <div class="combo-caption">CHAIN BUMPER + TARGET HITS<br>BEFORE THE TIMER RESETS</div>
+        </section>
+        <section class="drop-section">
+          <div class="section-heading"><span>DROP CONTROL</span><span class="keycap">B</span></div>
+          <button id="drop20" class="primary-button" type="button">
+            <span class="button-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="7" r="2.5"/><circle cx="16" cy="7" r="2.5"/><circle cx="12" cy="14" r="2.5"/><path d="M12 3v2M4 12l2 1M20 12l-2 1"/></svg></span>
+            <span><strong>DROP 20 MARBLES</strong><small>BURST INJECTION</small></span>
+            <span class="button-arrow">↗</span>
+          </button>
+          <button id="dropOne" class="secondary-button" type="button"><span>+ DROP ONE MARBLE</span><span class="keycap">1</span></button>
+        </section>
+        <section class="controls-section">
+          <div class="section-heading"><span>TABLE CONTROLS</span><span>INPUT</span></div>
+          <div class="flipper-row">
+            <button id="flipLeft" class="flipper-button" type="button" aria-label="Left flipper"><span>←</span>FLIP <kbd>A</kbd></button>
+            <button id="flipRight" class="flipper-button" type="button" aria-label="Right flipper"><kbd>D</kbd> FLIP <span>→</span></button>
+          </div>
+          <button id="nudgeBtn" class="nudge-button" type="button"><span>↯ NUDGE TABLE</span><kbd>SPACE</kbd></button>
+          <label class="toggle-row"><span><strong>Auto drop</strong><small>Keep the table moving</small></span><input id="autoDrop" type="checkbox"><span class="toggle"></span></label>
+        </section>
+      </aside>
+
+      <section class="stage-card">
+        <div class="stage-header">
+          <div><span class="live-pill"><i></i> LIVE TABLE</span><span class="stage-title">PLAYFIELD / 01</span></div>
+          <div class="stage-meta"><span id="fps">60 FPS</span><span>12° TILT</span></div>
+        </div>
+        <div id="canvasWrap" class="canvas-wrap">
+          <canvas id="gameCanvas" aria-label="Interactive 3D marble pinball playfield"></canvas>
+          <div class="canvas-overlay top-left"><span>DROP ZONE</span><span class="overlay-line"></span></div>
+          <div class="canvas-overlay top-right"><span id="marbleOverlay">00</span><span>IN PLAY</span></div>
+          <div class="canvas-hint"><span class="mouse-icon"></span> CLICK TO DROP <span class="dot">·</span> DRAG TO NUDGE</div>
+          <div id="toast" class="toast" role="status" aria-live="polite"></div>
+        </div>
+        <div class="stage-footer"><span><i class="legend-dot cyan"></i> BUMPERS</span><span><i class="legend-dot violet"></i> TARGETS</span><span><i class="legend-dot amber"></i> FLIPPERS</span><span class="footer-right">FIXED STEP / 120 HZ</span></div>
+      </section>
+
+      <aside class="panel right-panel">
+        <section class="panel-section">
+          <div class="section-heading"><span>LIVE TELEMETRY</span><span class="signal">●</span></div>
+          <div class="metric-grid">
+            <div class="metric"><span>MARBLES</span><strong id="marbleCount">00</strong></div>
+            <div class="metric"><span>IMPACTS</span><strong id="impactCount">000</strong></div>
+            <div class="metric"><span>BEST COMBO</span><strong id="bestCombo">×00</strong></div>
+            <div class="metric"><span>ENERGY</span><strong id="energy">0%</strong></div>
+          </div>
+        </section>
+        <section class="panel-section">
+          <div class="section-heading"><span>SCORING</span><span>PTS / HIT</span></div>
+          <div class="score-row"><span><i class="score-dot cyan"></i>Bumper</span><strong>100</strong></div>
+          <div class="score-row"><span><i class="score-dot violet"></i>Target</span><strong>250</strong></div>
+          <div class="score-row"><span><i class="score-dot amber"></i>Flipper</span><strong>50</strong></div>
+          <div class="score-row"><span><i class="score-dot white"></i>Marble</span><strong>25</strong></div>
+        </section>
+        <section class="panel-section audio-section">
+          <div class="section-heading"><span>SOUND ENGINE</span><span id="audioState">READY</span></div>
+          <div class="audio-visual"><div class="audio-bars" id="audioBars"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><span id="audioLabel">WEB AUDIO / SYNTH</span></div>
+          <p>Every impact is generated in real time. No samples, no noise.</p>
+        </section>
+        <section class="panel-section tips">
+          <div class="section-heading"><span>HOW TO PLAY</span></div>
+          <ol><li>Drop marbles into the field.</li><li>Chain bumper hits to build combo.</li><li>Use flippers or nudge to keep them alive.</li></ol>
+        </section>
+      </aside>
+    </main>
+    <footer class="footer"><span>MARBLE LAB / EXPERIMENT 001</span><span>BUILT FOR THE LOVE OF A GOOD BOUNCE</span><span>LOCAL / OFFLINE</span></footer>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // Marble Lab uses a dependency-free, isometric Canvas 2D renderer.
+      // The simulation lives in table coordinates; projection is only visual.
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d');
+      const wrap = document.getElementById('canvasWrap');
+      const $ = (id) => document.getElementById(id);
+      const ui = {
+        score: $('score'), scoreDelta: $('scoreDelta'), combo: $('combo'), comboState: $('comboState'),
+        comboFill: $('comboFill'), bestCombo: $('bestCombo'), marbleCount: $('marbleCount'),
+        marbleOverlay: $('marbleOverlay'), impactCount: $('impactCount'), energy: $('energy'),
+        fps: $('fps'), sessionClock: $('sessionClock'), toast: $('toast'), audioState: $('audioState'),
+        audioLabel: $('audioLabel'), soundLabel: $('soundLabel'), soundIcon: $('soundIcon'),
+        autoDrop: $('autoDrop'), flipLeft: $('flipLeft'), flipRight: $('flipRight')
+      };
+
+      const TAU = Math.PI * 2;
+      const TABLE = { left: -4.2, right: 4.2, top: -5.6, bottom: 5.6 };
+      const MARBLE_R = 0.19;
+      const COMBO_WINDOW = 1.85;
+      const FIXED_STEP = 1 / 120;
+      const PALETTE = [
+        { base: '#62e6dc', light: '#efffff', dark: '#176f83' },
+        { base: '#a88bfa', light: '#f4efff', dark: '#49358f' },
+        { base: '#f5bd69', light: '#fff6d9', dark: '#9b5c2e' },
+        { base: '#ef82b6', light: '#fff0f7', dark: '#8e3568' },
+        { base: '#8ed6ff', light: '#eef9ff', dark: '#316a9d' },
+        { base: '#9be59b', light: '#f0fff0', dark: '#3c8054' }
+      ];
+
+      let W = 0, H = 0, DPR = 1;
+      let view = { sx: 50, sy: 40, cx: 0, cy: 0, shakeX: 0, shakeY: 0 };
+      let marbles = [];
+      let particles = [];
+      let floaters = [];
+      let score = 0;
+      let scorePulse = 0;
+      let combo = 0;
+      let comboTimer = 0;
+      let bestCombo = 0;
+      let impacts = 0;
+      let simTime = 0;
+      let sessionTime = 0;
+      let autoTimer = 1.2;
+      let autoDrop = false;
+      let soundOn = true;
+      let audioCtx = null;
+      let masterGain = null;
+      let noiseBuffer = null;
+      let lastSoundAt = -1;
+      let audioPulse = 0;
+      let shake = 0;
+      let toastTimer = 0;
+      let lastFrame = performance.now();
+      let accumulator = 0;
+      let frameCounter = 0;
+      let fpsTimer = 0;
+      let hudTimer = 0;
+      let marbleSequence = 0;
+      let pointer = null;
+      let nextObjectId = 0;
+
+      const bumpers = [
+        { id: 'bumper-a', kind: 'bumper', x: -1.75, y: -2.45, r: 0.61, color: '#62e6dc', points: 100, pulse: 0 },
+        { id: 'bumper-b', kind: 'bumper', x: 0, y: -1.12, r: 0.72, color: '#62e6dc', points: 100, pulse: 0 },
+        { id: 'bumper-c', kind: 'bumper', x: 1.75, y: -2.45, r: 0.61, color: '#62e6dc', points: 100, pulse: 0 }
+      ];
+      const targets = [
+        { id: 'target-a', kind: 'target', x: -3.25, y: 0.35, r: 0.38, color: '#a88bfa', points: 250, pulse: 0 },
+        { id: 'target-b', kind: 'target', x: 3.25, y: 0.35, r: 0.38, color: '#a88bfa', points: 250, pulse: 0 },
+        { id: 'target-c', kind: 'target', x: 0, y: 2.05, r: 0.42, color: '#a88bfa', points: 250, pulse: 0 }
+      ];
+      const pegs = [
+        [-2.65, -3.95], [0, -4.05], [2.65, -3.95],
+        [-3.15, -1.25], [3.15, -1.25],
+        [-2.15, 0.65], [2.15, 0.65],
+        [-1.35, 1.45], [1.35, 1.45],
+        [-2.85, 2.85], [0, 3.15], [2.85, 2.85],
+        [-1.65, 3.65], [1.65, 3.65]
+      ].map((p, i) => ({ id: 'peg-' + i, kind: 'peg', x: p[0], y: p[1], r: 0.14, color: '#7290ad', points: 25, pulse: 0 }));
+      const objects = [...bumpers, ...targets, ...pegs];
+
+      const flippers = {
+        left: { side: 'left', pivotX: -3.25, pivotY: 4.22, length: 2.28, angle: 0.34, target: 0.34, rest: 0.34, active: -0.48, pressed: false, omega: 0, color: '#f5bd69' },
+        right: { side: 'right', pivotX: 3.25, pivotY: 4.22, length: 2.28, angle: Math.PI - 0.34, target: Math.PI - 0.34, rest: Math.PI - 0.34, active: Math.PI + 0.48, pressed: false, omega: 0, color: '#f5bd69' }
+      };
+
+      function clamp(value, min, max) { return Math.max(min, Math.min(max, value)); }
+      function pad(value, length) { return String(Math.max(0, Math.floor(value))).padStart(length, '0'); }
+      function distanceSquared(ax, ay, bx, by) { const dx = ax - bx, dy = ay - by; return dx * dx + dy * dy; }
+      function random(min, max) { return min + Math.random() * (max - min); }
+
+      function resize() {
+        const rect = wrap.getBoundingClientRect();
+        W = Math.max(1, rect.width);
+        H = Math.max(1, rect.height);
+        DPR = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.round(W * DPR);
+        canvas.height = Math.round(H * DPR);
+        canvas.style.width = W + 'px';
+        canvas.style.height = H + 'px';
+        ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+        view.sx = W / 11.5;
+        view.sy = H / 14.2;
+        view.cx = W * 0.5;
+        view.cy = H * 0.55;
+      }
+
+      function project(x, y, z = 0) {
+        return {
+          x: view.cx + (x + y * 0.09) * view.sx + view.shakeX,
+          y: view.cy + (y * 0.88 - z) * view.sy + view.shakeY
+        };
+      }
+
+      function unproject(px, py) {
+        const y = (py - view.cy - view.shakeY) / (view.sy * 0.88);
+        const x = (px - view.cx - view.shakeX) / view.sx - y * 0.09;
+        return { x, y };
+      }
+
+      function polygon(points) {
+        ctx.beginPath();
+        ctx.moveTo(points[0].x, points[0].y);
+        for (let i = 1; i < points.length; i++) ctx.lineTo(points[i].x, points[i].y);
+        ctx.closePath();
+      }
+
+      function line(a, b) {
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      }
+
+      function ellipse(p, rx, ry, rotation = 0) {
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, Math.max(0.1, rx), Math.max(0.1, ry), rotation, 0, TAU);
+      }
+
+      function showToast(message) {
+        ui.toast.textContent = message;
+        ui.toast.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => ui.toast.classList.remove('show'), 1600);
+      }
+
+      function initAudio() {
+        if (!soundOn) return;
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContext) {
+          ui.audioState.textContent = 'UNAVAILABLE';
+          ui.audioLabel.textContent = 'AUDIO NOT SUPPORTED';
+          return;
+        }
+        if (!audioCtx) {
+          audioCtx = new AudioContext();
+          masterGain = audioCtx.createGain();
+          masterGain.gain.value = 0.18;
+          masterGain.connect(audioCtx.destination);
+          const length = Math.floor(audioCtx.sampleRate * 0.09);
+          noiseBuffer = audioCtx.createBuffer(1, length, audioCtx.sampleRate);
+          const data = noiseBuffer.getChannelData(0);
+          for (let i = 0; i < length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / length);
+          ui.audioState.textContent = 'ONLINE';
+          ui.audioLabel.textContent = 'WEB AUDIO / SYNTH';
+        }
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+      }
+
+      function playImpact(kind = 'peg', strength = 1, chain = 0) {
+        if (!soundOn || !audioCtx || audioCtx.state !== 'running') return;
+        const now = audioCtx.currentTime;
+        // A small voice budget keeps a 20-marble burst from clipping.
+        if (now - lastSoundAt < 0.018) return;
+        lastSoundAt = now;
+        audioPulse = Math.min(1, audioPulse + 0.32);
+        const base = kind === 'bumper' ? 155 : kind === 'target' ? 370 : kind === 'flipper' ? 230 : kind === 'marble' ? 520 : 760;
+        const frequency = base * (1 + Math.min(chain, 16) * 0.035) * random(0.94, 1.07);
+        const osc = audioCtx.createOscillator();
+        const filter = audioCtx.createBiquadFilter();
+        const gain = audioCtx.createGain();
+        osc.type = kind === 'bumper' || kind === 'flipper' ? 'sine' : 'triangle';
+        osc.frequency.setValueAtTime(frequency, now);
+        osc.frequency.exponentialRampToValueAtTime(Math.max(55, frequency * 0.52), now + 0.105);
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(kind === 'peg' ? 3300 : 1700, now);
+        filter.Q.value = 0.7;
+        const volume = Math.min(0.24, (kind === 'bumper' ? 0.15 : 0.075) * clamp(strength, 0.25, 1.8));
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.exponentialRampToValueAtTime(volume, now + 0.004);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.13);
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(masterGain);
+        osc.start(now);
+        osc.stop(now + 0.15);
+
+        if (noiseBuffer && (kind === 'marble' || kind === 'peg' || kind === 'target')) {
+          const noise = audioCtx.createBufferSource();
+          const noiseFilter = audioCtx.createBiquadFilter();
+          const noiseGain = audioCtx.createGain();
+          noise.buffer = noiseBuffer;
+          noiseFilter.type = 'bandpass';
+          noiseFilter.frequency.value = kind === 'target' ? 1800 : 2600;
+          noiseFilter.Q.value = 1.2;
+          noiseGain.gain.setValueAtTime(volume * 0.32, now);
+          noiseGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
+          noise.connect(noiseFilter);
+          noiseFilter.connect(noiseGain);
+          noiseGain.connect(masterGain);
+          noise.start(now);
+          noise.stop(now + 0.07);
+        }
+      }
+
+      function toggleSound() {
+        soundOn = !soundOn;
+        ui.soundLabel.textContent = soundOn ? 'SOUND ON' : 'MUTED';
+        ui.audioState.textContent = soundOn ? (audioCtx ? 'ONLINE' : 'READY') : 'MUTED';
+        ui.audioLabel.textContent = soundOn ? 'WEB AUDIO / SYNTH' : 'ENGINE MUTED';
+        ui.soundIcon.innerHTML = soundOn
+          ? '<path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18 6a8.5 8.5 0 0 1 0 12"/>'
+          : '<path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="m16 9 5 5m0-5-5 5"/>';
+        if (soundOn) {
+          initAudio();
+          playImpact('target', 0.6, combo);
+        }
+      }
+
+      function makeMarble(x, y, z, initial = false) {
+        const palette = PALETTE[marbleSequence++ % PALETTE.length];
+        return {
+          id: ++nextObjectId,
+          x, y, z,
+          vx: initial ? random(-0.8, 0.8) : random(-0.35, 0.35),
+          vy: initial ? random(-0.5, 0.8) : random(-0.2, 0.35),
+          vz: initial ? random(-0.3, 0.5) : random(0, 0.5),
+          r: MARBLE_R,
+          palette,
+          trail: [],
+          hitTimes: {},
+          age: 0
+        };
+      }
+
+      function spawnMarble(count = 1, burst = false, initial = false) {
+        if (!initial) initAudio();
+        const available = Math.max(0, 90 - marbles.length);
+        count = Math.min(count, available);
+        if (!count) {
+          showToast('TABLE AT CAPACITY');
+          return;
+        }
+        for (let i = 0; i < count; i++) {
+          const x = burst ? random(TABLE.left + 0.55, TABLE.right - 0.55) : random(-1.25, 1.25);
+          const y = burst ? random(TABLE.top + 0.35, TABLE.top + 0.85) : TABLE.top + 0.48;
+          const z = initial ? random(0.35, 2.05) : random(1.35, 2.15) + (burst ? (i % 5) * 0.08 : 0);
+          const marble = makeMarble(x, y, z, initial);
+          if (initial && i % 3 === 0) marble.y = random(-3.8, 2.2);
+          marbles.push(marble);
+        }
+        if (!initial) showToast(count === 20 ? '20 MARBLES INJECTED' : count + (count === 1 ? ' MARBLE LAUNCHED' : ' MARBLES LAUNCHED'));
+      }
+
+      function spawnAt(x, y) {
+        initAudio();
+        if (marbles.length >= 90) { showToast('TABLE AT CAPACITY'); return; }
+        const marble = makeMarble(clamp(x, TABLE.left + 0.3, TABLE.right - 0.3), clamp(y, TABLE.top + 0.3, TABLE.bottom - 0.3), 1.25);
+        marble.vy = -1.25;
+        marbles.push(marble);
+        showToast('MARBLE LAUNCHED');
+        playImpact('marble', 0.5, combo);
+      }
+
+      function addFloater(x, y, z, text, color) {
+        floaters.push({ x, y, z, text, color, life: 1, maxLife: 1 });
+        if (floaters.length > 45) floaters.shift();
+      }
+
+      function addParticles(x, y, z, color, amount = 5) {
+        const p = project(x, y, z);
+        for (let i = 0; i < amount; i++) {
+          particles.push({ x: p.x, y: p.y, vx: random(-75, 75), vy: random(-90, 25), life: random(0.25, 0.65), maxLife: 0.65, color, size: random(1, 2.8) });
+        }
+        if (particles.length > 240) particles.splice(0, particles.length - 240);
+      }
+
+      function registerHit(marble, object, strength = 1) {
+        const key = object.id;
+        const last = marble.hitTimes[key] || -100;
+        if (simTime - last < 0.11) return;
+        // One marble cannot farm several overlapping contacts in the same instant.
+        if (simTime - (marble.lastScoreAt || -100) < 0.055) return;
+        marble.hitTimes[key] = simTime;
+        marble.lastScoreAt = simTime;
+        impacts++;
+        const eligible = object.kind === 'bumper' || object.kind === 'target';
+        let multiplier = 1;
+        if (eligible) {
+          combo = comboTimer > 0 ? combo + 1 : 1;
+          comboTimer = COMBO_WINDOW;
+          bestCombo = Math.max(bestCombo, combo);
+          multiplier = Math.min(combo, 12);
+        } else if (object.kind === 'flipper') {
+          multiplier = Math.min(Math.max(1, combo), 12);
+        }
+        const gained = object.points * multiplier;
+        score += gained;
+        scorePulse = 1;
+        ui.scoreDelta.textContent = '+' + gained + (multiplier > 1 ? '  ×' + multiplier : '');
+        object.pulse = 1;
+        addFloater(object.x, object.y, object.kind === 'bumper' ? 0.85 : 0.55, '+' + gained, object.color || '#d6e5f5');
+        addParticles(object.x, object.y, 0.35, object.color || '#d6e5f5', object.kind === 'bumper' ? 8 : 4);
+        playImpact(object.kind, strength, combo);
+        updateHUD();
+      }
+
+      function registerMarbleHit(a, b, strength = 1) {
+        const now = simTime;
+        if (now - (a.lastMarbleSound || -100) < 0.09) return;
+        a.lastMarbleSound = now;
+        impacts++;
+        score += 25;
+        scorePulse = 1;
+        ui.scoreDelta.textContent = '+25';
+        const x = (a.x + b.x) * 0.5, y = (a.y + b.y) * 0.5;
+        addFloater(x, y, 0.45, '+25', '#d6e5f5');
+        addParticles(x, y, 0.3, '#d6e5f5', 3);
+        playImpact('marble', strength, combo);
+      }
+
+      function drainMarble(index) {
+        const drained = marbles[index];
+        marbles.splice(index, 1);
+        addParticles(drained.x, TABLE.bottom - 0.1, 0.1, '#526b86', 5);
+      }
+
+      function collideObject(marble, object) {
+        const dx = marble.x - object.x;
+        const dy = marble.y - object.y;
+        const minDistance = marble.r + object.r;
+        const dist2 = dx * dx + dy * dy;
+        if (dist2 >= minDistance * minDistance) return;
+        const dist = Math.sqrt(dist2) || 0.0001;
+        const nx = dist2 > 0.000001 ? dx / dist : 1;
+        const ny = dist2 > 0.000001 ? dy / dist : 0;
+        marble.x = object.x + nx * minDistance;
+        marble.y = object.y + ny * minDistance;
+        const normalVelocity = marble.vx * nx + marble.vy * ny;
+        const restitution = object.kind === 'bumper' ? 1.18 : object.kind === 'target' ? 0.92 : 0.82;
+        if (normalVelocity < 0) {
+          marble.vx -= (1 + restitution) * normalVelocity * nx;
+          marble.vy -= (1 + restitution) * normalVelocity * ny;
+          if (object.kind === 'bumper') {
+            marble.vx += nx * 1.35;
+            marble.vy += ny * 1.35;
+          } else if (object.kind === 'target') {
+            marble.vx += nx * 0.65;
+            marble.vy += ny * 0.65;
+          }
+        }
+        registerHit(marble, object, clamp(Math.abs(normalVelocity) * 0.35 + 0.35, 0.35, 1.8));
+      }
+
+      function flipperSegment(f) {
+        return {
+          ax: f.pivotX,
+          ay: f.pivotY,
+          bx: f.pivotX + Math.cos(f.angle) * f.length,
+          by: f.pivotY + Math.sin(f.angle) * f.length
+        };
+      }
+
+      function collideFlipper(marble, f) {
+        const segment = flipperSegment(f);
+        const abx = segment.bx - segment.ax, aby = segment.by - segment.ay;
+        const length2 = abx * abx + aby * aby;
+        const t = clamp(((marble.x - segment.ax) * abx + (marble.y - segment.ay) * aby) / length2, 0, 1);
+        const qx = segment.ax + abx * t, qy = segment.ay + aby * t;
+        let dx = marble.x - qx, dy = marble.y - qy;
+        const minDistance = marble.r + 0.16;
+        const dist2 = dx * dx + dy * dy;
+        if (dist2 >= minDistance * minDistance) return;
+        let dist = Math.sqrt(dist2);
+        if (dist < 0.0001) { dx = f.side === 'left' ? 0 : 0; dy = -1; dist = 1; }
+        const nx = dx / dist, ny = dy / dist;
+        marble.x = qx + nx * minDistance;
+        marble.y = qy + ny * minDistance;
+        // Moving flipper surfaces transfer their tangential velocity to the ball.
+        const rx = qx - f.pivotX, ry = qy - f.pivotY;
+        const surfaceVX = -f.omega * ry;
+        const surfaceVY = f.omega * rx;
+        const relativeVX = marble.vx - surfaceVX;
+        const relativeVY = marble.vy - surfaceVY;
+        const normalVelocity = relativeVX * nx + relativeVY * ny;
+        if (normalVelocity < 0) {
+          const impulse = -(1 + 0.88) * normalVelocity;
+          marble.vx += impulse * nx;
+          marble.vy += impulse * ny;
+        }
+        if (Math.abs(f.omega) > 0.3) {
+          marble.vx += surfaceVX * 0.28;
+          marble.vy += surfaceVY * 0.28;
+        }
+        const object = { id: 'flipper-' + f.side, kind: 'flipper', x: qx, y: qy, points: 50, color: '#f5bd69' };
+        registerHit(marble, object, clamp(Math.abs(normalVelocity) * 0.3 + 0.4, 0.4, 1.8));
+      }
+
+      function collideMarbles() {
+        for (let i = 0; i < marbles.length; i++) {
+          const a = marbles[i];
+          for (let j = i + 1; j < marbles.length; j++) {
+            const b = marbles[j];
+            // Height differences make a falling marble pass over a grounded one.
+            if (Math.abs(a.z - b.z) > 0.34) continue;
+            const dx = b.x - a.x, dy = b.y - a.y;
+            const minDistance = a.r + b.r;
+            const dist2 = dx * dx + dy * dy;
+            if (dist2 >= minDistance * minDistance) continue;
+            const dist = Math.sqrt(dist2) || 0.0001;
+            const nx = dist2 > 0.000001 ? dx / dist : 1;
+            const ny = dist2 > 0.000001 ? dy / dist : 0;
+            const overlap = minDistance - dist;
+            a.x -= nx * overlap * 0.5;
+            a.y -= ny * overlap * 0.5;
+            b.x += nx * overlap * 0.5;
+            b.y += ny * overlap * 0.5;
+            const relative = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+            if (relative < 0) {
+              const impulse = -(1 + 0.72) * relative * 0.5;
+              a.vx -= impulse * nx;
+              a.vy -= impulse * ny;
+              b.vx += impulse * nx;
+              b.vy += impulse * ny;
+              registerMarbleHit(a, b, clamp(Math.abs(relative) * 0.3 + 0.3, 0.3, 1.6));
+            }
+          }
+        }
+      }
+
+      function updateFlippers(dt) {
+        for (const f of Object.values(flippers)) {
+          f.target = f.pressed ? f.active : f.rest;
+          const previous = f.angle;
+          f.angle += (f.target - f.angle) * Math.min(1, dt * 24);
+          f.omega = (f.angle - previous) / Math.max(dt, 0.0001);
+        }
+      }
+
+      function physicsStep(dt) {
+        simTime += dt;
+        sessionTime += dt;
+        updateFlippers(dt);
+        if (comboTimer > 0) {
+          comboTimer -= dt;
+          if (comboTimer <= 0) { comboTimer = 0; combo = 0; }
+        }
+        if (autoDrop) {
+          autoTimer -= dt;
+          if (autoTimer <= 0) {
+            spawnMarble(1, false, true);
+            autoTimer = random(0.85, 1.35);
+          }
+        }
+        for (let i = marbles.length - 1; i >= 0; i--) {
+          const m = marbles[i];
+          m.age += dt;
+          if (m.z > m.r + 0.002 || m.vz < -0.01) {
+            m.vz -= 9.8 * dt;
+            m.z += m.vz * dt;
+            if (m.z <= m.r) {
+              m.z = m.r;
+              if (m.vz < -0.65) {
+                m.vz *= -0.31;
+                playImpact('marble', clamp(Math.abs(m.vz) * 0.25, 0.25, 1), combo);
+              } else m.vz = 0;
+            }
+          } else {
+            m.z = m.r;
+            m.vz = 0;
+          }
+          // Gravity along the tilted playfield; z is the visual drop/bounce axis.
+          m.vy += 4.65 * dt;
+          m.vx *= Math.pow(0.997, dt * 60);
+          m.vy *= Math.pow(0.999, dt * 60);
+          m.x += m.vx * dt;
+          m.y += m.vy * dt;
+
+          if (m.x < TABLE.left + m.r) {
+            m.x = TABLE.left + m.r;
+            if (m.vx < 0) { m.vx = -m.vx * 0.76; playImpact('peg', 0.35, combo); }
+          } else if (m.x > TABLE.right - m.r) {
+            m.x = TABLE.right - m.r;
+            if (m.vx > 0) { m.vx = -m.vx * 0.76; playImpact('peg', 0.35, combo); }
+          }
+          if (m.y < TABLE.top + m.r) {
+            m.y = TABLE.top + m.r;
+            if (m.vy < 0) m.vy = -m.vy * 0.72;
+          }
+          if (m.y > TABLE.bottom - m.r) {
+            if (Math.abs(m.x) < 1.18) {
+              drainMarble(i);
+              continue;
+            }
+            m.y = TABLE.bottom - m.r;
+            if (m.vy > 0) {
+              m.vy = -m.vy * 0.62;
+              // The outlanes gently feed back toward the drain/flippers.
+              m.vx -= Math.sign(m.x) * 0.32;
+            }
+          }
+          for (const object of objects) collideObject(m, object);
+          collideFlipper(m, flippers.left);
+          collideFlipper(m, flippers.right);
+          const speed = Math.hypot(m.vx, m.vy);
+          if (speed > 11) { m.vx *= 11 / speed; m.vy *= 11 / speed; }
+          if (m.trail.length === 0 || distanceSquared(m.x, m.y, m.trail[m.trail.length - 1].x, m.trail[m.trail.length - 1].y) > 0.015) {
+            m.trail.push({ x: m.x, y: m.y, z: m.z });
+            if (m.trail.length > 6) m.trail.shift();
+          }
+        }
+        collideMarbles();
+      }
+
+      function nudge(direction = 0) {
+        initAudio();
+        shake = 1;
+        for (const m of marbles) {
+          m.vx += direction * random(0.8, 1.5) + random(-0.65, 0.65);
+          m.vy -= random(0.65, 1.35);
+          m.vz += random(0.1, 0.5);
+        }
+        playImpact('flipper', 0.8, combo);
+        showToast(direction ? 'TABLE NUDGED ' + (direction > 0 ? 'RIGHT' : 'LEFT') : 'TABLE NUDGED');
+      }
+
+      function resetTable() {
+        marbles = [];
+        particles = [];
+        floaters = [];
+        score = 0;
+        scorePulse = 0;
+        combo = 0;
+        comboTimer = 0;
+        bestCombo = 0;
+        impacts = 0;
+        sessionTime = 0;
+        simTime = 0;
+        autoTimer = 1.2;
+        marbleSequence = 0;
+        for (const f of Object.values(flippers)) { f.pressed = false; f.angle = f.rest; f.target = f.rest; f.omega = 0; }
+        ui.flipLeft.classList.remove('active');
+        ui.flipRight.classList.remove('active');
+        spawnMarble(14, false, true);
+        showToast('TABLE RESET / FRESH START');
+        updateHUD();
+      }
+
+      function updateHUD() {
+        ui.score.textContent = pad(score, 6);
+        ui.combo.textContent = combo;
+        ui.bestCombo.textContent = '×' + pad(bestCombo, 2);
+        ui.marbleCount.textContent = pad(marbles.length, 2);
+        ui.marbleOverlay.textContent = pad(marbles.length, 2);
+        ui.impactCount.textContent = pad(impacts, 3);
+        ui.comboFill.style.transform = 'scaleX(' + clamp(comboTimer / COMBO_WINDOW, 0, 1) + ')';
+        ui.comboState.textContent = combo >= 8 ? 'ON FIRE' : combo >= 4 ? 'CHAINING' : combo > 0 ? 'CHAIN ACTIVE' : 'WARMING UP';
+        let energy = 0;
+        for (const m of marbles) energy += Math.min(2.5, Math.hypot(m.vx, m.vy) + Math.abs(m.vz) * 0.3);
+        ui.energy.textContent = marbles.length ? Math.round(clamp(energy / marbles.length / 2.5 * 100, 0, 100)) + '%' : '0%';
+        const minutes = Math.floor(sessionTime / 60), seconds = Math.floor(sessionTime % 60);
+        ui.sessionClock.textContent = pad(minutes, 2) + ':' + pad(seconds, 2);
+      }
+
+      function drawBackground() {
+        const gradient = ctx.createRadialGradient(W * 0.5, H * 0.42, 0, W * 0.5, H * 0.42, Math.max(W, H) * 0.72);
+        gradient.addColorStop(0, '#14243a');
+        gradient.addColorStop(0.48, '#0d1828');
+        gradient.addColorStop(1, '#09111d');
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, 0, W, H);
+        ctx.strokeStyle = 'rgba(105, 145, 184, .045)';
+        ctx.lineWidth = 1;
+        const grid = 34;
+        for (let x = (W % grid) / 2; x < W; x += grid) line({ x, y: 0 }, { x, y: H });
+        for (let y = (H % grid) / 2; y < H; y += grid) line({ x: 0, y }, { x: W, y });
+        // Tiny registration marks make the stage feel like a lab instrument.
+        ctx.strokeStyle = 'rgba(98, 230, 220, .18)';
+        for (const [x, y] of [[22, 24], [W - 22, 24], [22, H - 24], [W - 22, H - 24]]) {
+          line({ x: x - 4, y }, { x: x + 4, y });
+          line({ x, y: y - 4 }, { x, y: y + 4 });
+        }
+      }
+
+      function tableCorners(z = 0) {
+        return [
+          project(TABLE.left, TABLE.top, z), project(TABLE.right, TABLE.top, z),
+          project(TABLE.right, TABLE.bottom, z), project(TABLE.left, TABLE.bottom, z)
+        ];
+      }
+
+      function drawTable() {
+        const top = tableCorners(0);
+        const base = tableCorners(-0.42);
+        ctx.save();
+        ctx.translate(10, 18);
+        polygon(top);
+        ctx.fillStyle = 'rgba(0, 0, 0, .38)';
+        ctx.shadowColor = 'rgba(0, 0, 0, .55)';
+        ctx.shadowBlur = 24;
+        ctx.fill();
+        ctx.restore();
+
+        // Extruded sides give the playfield its physical thickness.
+        polygon([top[1], top[2], base[2], base[1]]);
+        ctx.fillStyle = '#101d2d'; ctx.fill();
+        polygon([top[3], top[2], base[2], base[3]]);
+        ctx.fillStyle = '#0a1422'; ctx.fill();
+        polygon([top[0], top[3], base[3], base[0]]);
+        ctx.fillStyle = '#14243a'; ctx.fill();
+        polygon(base);
+        ctx.fillStyle = '#08111d'; ctx.fill();
+
+        polygon(top);
+        const surface = ctx.createLinearGradient(top[0].x, top[0].y, top[2].x, top[2].y);
+        surface.addColorStop(0, '#1a2c42');
+        surface.addColorStop(0.48, '#14263a');
+        surface.addColorStop(1, '#101e31');
+        ctx.fillStyle = surface;
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(137, 175, 207, .18)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        // Projected grid on the table surface.
+        ctx.save();
+        polygon(top); ctx.clip();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = 'rgba(121, 165, 197, .075)';
+        for (let x = -4; x <= 4; x += 1) line(project(x, TABLE.top, 0.005), project(x, TABLE.bottom, 0.005));
+        for (let y = -5; y <= 5; y += 1) line(project(TABLE.left, y, 0.005), project(TABLE.right, y, 0.005));
+        ctx.strokeStyle = 'rgba(98, 230, 220, .10)';
+        ctx.setLineDash([4, 8]);
+        line(project(-3.55, -4.9, 0.01), project(-3.55, 3.5, 0.01));
+        line(project(3.55, -4.9, 0.01), project(3.55, 3.5, 0.01));
+        ctx.setLineDash([]);
+        // Direction chevrons in the outer lanes.
+        ctx.strokeStyle = 'rgba(98, 230, 220, .25)';
+        ctx.lineWidth = 1.4;
+        for (const x of [-3.55, 3.55]) {
+          for (let y = -3.8; y < 2.8; y += 1.15) {
+            const a = project(x - 0.18, y - 0.12, 0.02), b = project(x, y + 0.12, 0.02), c = project(x + 0.18, y - 0.12, 0.02);
+            ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.lineTo(c.x, c.y); ctx.stroke();
+          }
+        }
+        ctx.restore();
+
+        const drop = project(0, -5.18, 0.02);
+        ctx.fillStyle = 'rgba(142, 178, 204, .48)';
+        ctx.font = '8px ' + getComputedStyle(document.documentElement).getPropertyValue('--mono');
+        ctx.textAlign = 'center';
+        ctx.fillText('D R O P   Z O N E', drop.x, drop.y);
+        const drain = project(0, 5.25, 0.02);
+        ctx.fillStyle = 'rgba(245, 189, 105, .42)';
+        ctx.fillText('D R A I N', drain.x, drain.y);
+      }
+
+      function drawRails() {
+        const railWidth = Math.max(5, view.sx * 0.105);
+        const edges = [
+          [project(TABLE.left, TABLE.top, 0.12), project(TABLE.right, TABLE.top, 0.12)],
+          [project(TABLE.left, TABLE.top, 0.12), project(TABLE.left, TABLE.bottom, 0.12)],
+          [project(TABLE.right, TABLE.top, 0.12), project(TABLE.right, TABLE.bottom, 0.12)]
+        ];
+        ctx.lineCap = 'round';
+        for (const [a, b] of edges) {
+          ctx.strokeStyle = '#091321'; ctx.lineWidth = railWidth + 5; line(a, b);
+          ctx.strokeStyle = '#31485f'; ctx.lineWidth = railWidth; line(a, b);
+          ctx.strokeStyle = 'rgba(151, 190, 215, .28)'; ctx.lineWidth = 1.2; line(a, b);
+        }
+        // Split bottom rail leaves a real drain gap in the center.
+        for (const [xa, xb] of [[TABLE.left, -1.18], [1.18, TABLE.right]]) {
+          const a = project(xa, TABLE.bottom, 0.12), b = project(xb, TABLE.bottom, 0.12);
+          ctx.strokeStyle = '#091321'; ctx.lineWidth = railWidth + 5; line(a, b);
+          ctx.strokeStyle = '#31485f'; ctx.lineWidth = railWidth; line(a, b);
+          ctx.strokeStyle = 'rgba(151, 190, 215, .25)'; ctx.lineWidth = 1.2; line(a, b);
+        }
+        ctx.lineCap = 'butt';
+      }
+
+      function drawPeg(peg) {
+        const ground = project(peg.x, peg.y, 0);
+        const top = project(peg.x, peg.y, 0.18 + peg.pulse * 0.08);
+        const rx = peg.r * view.sx, ry = peg.r * view.sy * 0.88;
+        ctx.fillStyle = 'rgba(0, 0, 0, .32)';
+        ellipse({ x: ground.x + 3, y: ground.y + 4 }, rx * 1.1, ry * 0.65); ctx.fill();
+        ctx.fillStyle = '#1b3147';
+        ellipse(ground, rx, ry); ctx.fill();
+        const gradient = ctx.createRadialGradient(top.x - rx * 0.3, top.y - ry * 0.4, 0, top.x, top.y, rx * 1.3);
+        gradient.addColorStop(0, '#b4d0df'); gradient.addColorStop(0.3, '#6e93aa'); gradient.addColorStop(1, '#29465e');
+        ctx.fillStyle = gradient;
+        ellipse(top, rx, ry); ctx.fill();
+        ctx.strokeStyle = 'rgba(195, 224, 237, .35)'; ctx.lineWidth = 0.8; ctx.stroke();
+      }
+
+      function drawBumper(b) {
+        const ground = project(b.x, b.y, 0);
+        const top = project(b.x, b.y, 0.38 + b.pulse * 0.09);
+        const rx = b.r * view.sx, ry = b.r * view.sy * 0.88;
+        const glow = ctx.createRadialGradient(top.x, top.y, rx * 0.1, top.x, top.y, rx * 2.1);
+        glow.addColorStop(0, 'rgba(98, 230, 220, ' + (0.13 + b.pulse * 0.16) + ')');
+        glow.addColorStop(1, 'rgba(98, 230, 220, 0)');
+        ctx.fillStyle = glow;
+        ellipse(top, rx * 2.1, ry * 2.1); ctx.fill();
+        ctx.fillStyle = 'rgba(0, 0, 0, .42)';
+        ellipse({ x: ground.x + 5, y: ground.y + 8 }, rx * 1.08, ry * 0.75); ctx.fill();
+        ctx.fillStyle = '#102c3b';
+        ellipse({ x: ground.x, y: ground.y + 5 }, rx, ry); ctx.fill();
+        ctx.fillStyle = '#1b5361';
+        ellipse({ x: top.x, y: top.y + 7 }, rx, ry); ctx.fill();
+        const gradient = ctx.createRadialGradient(top.x - rx * 0.35, top.y - ry * 0.45, rx * 0.05, top.x, top.y, rx * 1.15);
+        gradient.addColorStop(0, '#d9fffa'); gradient.addColorStop(0.16, '#76eee2'); gradient.addColorStop(0.52, '#2b9ba2'); gradient.addColorStop(1, '#123e55');
+        ctx.fillStyle = gradient;
+        ellipse(top, rx, ry, -0.08); ctx.fill();
+        ctx.strokeStyle = 'rgba(190, 255, 247, .7)'; ctx.lineWidth = 1.3; ctx.stroke();
+        ctx.strokeStyle = 'rgba(9, 40, 60, .65)';
+        ctx.lineWidth = 2;
+        ellipse({ x: top.x, y: top.y }, rx * 0.57, ry * 0.57, -0.08); ctx.stroke();
+        ctx.fillStyle = 'rgba(225, 255, 250, .78)';
+        ctx.font = '7px ' + getComputedStyle(document.documentElement).getPropertyValue('--mono');
+        ctx.textAlign = 'center';
+        ctx.fillText('✦', top.x, top.y + 2.5);
+      }
+
+      function drawTarget(t) {
+        const ground = project(t.x, t.y, 0);
+        const top = project(t.x, t.y, 0.24 + t.pulse * 0.08);
+        const rx = t.r * view.sx, ry = t.r * view.sy * 0.88;
+        const glow = ctx.createRadialGradient(top.x, top.y, 0, top.x, top.y, rx * 2.5);
+        glow.addColorStop(0, 'rgba(168, 139, 250, ' + (0.12 + t.pulse * 0.18) + ')');
+        glow.addColorStop(1, 'rgba(168, 139, 250, 0)');
+        ctx.fillStyle = glow; ellipse(top, rx * 2.5, ry * 2.5); ctx.fill();
+        ctx.fillStyle = 'rgba(0, 0, 0, .35)'; ellipse({ x: ground.x + 3, y: ground.y + 5 }, rx, ry * 0.7); ctx.fill();
+        ctx.fillStyle = '#2b254e'; ellipse({ x: top.x, y: top.y + 5 }, rx, ry); ctx.fill();
+        const gradient = ctx.createRadialGradient(top.x - rx * 0.25, top.y - ry * 0.35, 0, top.x, top.y, rx);
+        gradient.addColorStop(0, '#e9e0ff'); gradient.addColorStop(0.25, '#a88bfa'); gradient.addColorStop(0.65, '#5b469c'); gradient.addColorStop(1, '#281f4c');
+        ctx.fillStyle = gradient; ellipse(top, rx, ry, -0.08); ctx.fill();
+        ctx.strokeStyle = 'rgba(222, 205, 255, .65)'; ctx.lineWidth = 1; ctx.stroke();
+        ctx.strokeStyle = 'rgba(29, 20, 64, .8)'; ctx.lineWidth = 2;
+        ellipse(top, rx * 0.48, ry * 0.48, -0.08); ctx.stroke();
+        ctx.fillStyle = '#e9e0ff'; ctx.font = '7px ' + getComputedStyle(document.documentElement).getPropertyValue('--mono'); ctx.textAlign = 'center'; ctx.fillText('T', top.x, top.y + 2.5);
+      }
+
+      function drawFlipper(f) {
+        const s = flipperSegment(f);
+        const a = project(s.ax, s.ay, 0.2), b = project(s.bx, s.by, 0.2);
+        const groundA = project(s.ax, s.ay, 0), groundB = project(s.bx, s.by, 0);
+        const width = Math.max(10, view.sx * 0.27);
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = 'rgba(0, 0, 0, .38)'; ctx.lineWidth = width + 7; line({ x: groundA.x + 4, y: groundA.y + 7 }, { x: groundB.x + 4, y: groundB.y + 7 });
+        ctx.strokeStyle = '#5a462e'; ctx.lineWidth = width + 4; line(a, b);
+        const gradient = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
+        gradient.addColorStop(0, '#f5bd69'); gradient.addColorStop(0.5, '#d99b51'); gradient.addColorStop(1, '#f8d58e');
+        ctx.strokeStyle = gradient; ctx.lineWidth = width; line(a, b);
+        ctx.strokeStyle = 'rgba(255, 246, 207, .55)'; ctx.lineWidth = 2; line({ x: a.x - 1, y: a.y - width * 0.18 }, { x: b.x - 1, y: b.y - width * 0.18 });
+        ctx.fillStyle = '#f5bd69'; ellipse(a, width * 0.34, width * 0.34); ctx.fill();
+        ctx.fillStyle = '#fff0bd'; ellipse({ x: a.x - 2, y: a.y - 2 }, width * 0.12, width * 0.12); ctx.fill();
+        ctx.lineCap = 'butt';
+      }
+
+      function drawMarble(m) {
+        // Soft contact shadow remains on the table while the ball is airborne.
+        const ground = project(m.x, m.y, 0);
+        const height = Math.max(0, m.z - m.r);
+        ctx.fillStyle = 'rgba(0, 0, 0, ' + clamp(0.34 - height * 0.055, 0.1, 0.34) + ')';
+        ellipse(ground, m.r * view.sx * (1 + height * 0.08), m.r * view.sy * 0.55); ctx.fill();
+        for (let i = 0; i < m.trail.length; i++) {
+          const t = m.trail[i], p = project(t.x, t.y, t.z);
+          ctx.globalAlpha = (i + 1) / m.trail.length * 0.10;
+          ctx.fillStyle = m.palette.base;
+          ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(1.5, m.r * view.sx * 0.55), 0, TAU); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+        const p = project(m.x, m.y, m.z);
+        const radius = Math.max(4, m.r * view.sx * (1 + height * 0.018));
+        ctx.fillStyle = 'rgba(0, 0, 0, .28)';
+        ctx.beginPath(); ctx.arc(p.x + 2, p.y + 4, radius, 0, TAU); ctx.fill();
+        const gradient = ctx.createRadialGradient(p.x - radius * 0.35, p.y - radius * 0.42, radius * 0.04, p.x, p.y, radius * 1.12);
+        gradient.addColorStop(0, m.palette.light);
+        gradient.addColorStop(0.18, m.palette.base);
+        gradient.addColorStop(0.62, m.palette.base);
+        gradient.addColorStop(1, m.palette.dark);
+        ctx.fillStyle = gradient;
+        ctx.beginPath(); ctx.arc(p.x, p.y, radius, 0, TAU); ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 255, 255, .28)'; ctx.lineWidth = 0.8; ctx.stroke();
+        ctx.fillStyle = 'rgba(255, 255, 255, .78)';
+        ctx.beginPath(); ctx.arc(p.x - radius * 0.32, p.y - radius * 0.38, Math.max(1, radius * 0.16), 0, TAU); ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 255, 255, .20)'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.arc(p.x, p.y, radius * 0.68, Math.PI * 0.15, Math.PI * 0.85); ctx.stroke();
+      }
+
+      function drawEffects(dt) {
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 150 * dt;
+          if (p.life <= 0) { particles.splice(i, 1); continue; }
+          ctx.globalAlpha = clamp(p.life / p.maxLife, 0, 1);
+          ctx.fillStyle = p.color;
+          ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, TAU); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+        for (let i = floaters.length - 1; i >= 0; i--) {
+          const f = floaters[i];
+          f.life -= dt; f.z += dt * 0.65;
+          if (f.life <= 0) { floaters.splice(i, 1); continue; }
+          const p = project(f.x, f.y, f.z);
+          ctx.globalAlpha = clamp(f.life * 1.5, 0, 1);
+          ctx.fillStyle = f.color;
+          ctx.font = '9px ' + getComputedStyle(document.documentElement).getPropertyValue('--mono');
+          ctx.textAlign = 'center';
+          ctx.fillText(f.text, p.x, p.y);
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      function updateAudioBars() {
+        const bars = $('audioBars').children;
+        for (let i = 0; i < bars.length; i++) {
+          const wave = 0.5 + 0.5 * Math.sin(simTime * 8 + i * 1.7);
+          const height = 4 + (audioPulse * 18 + wave * 3) * (soundOn ? 1 : 0.15);
+          bars[i].style.height = height.toFixed(1) + 'px';
+        }
+        audioPulse *= 0.90;
+      }
+
+      function render(dt) {
+        view.shakeX = Math.sin(simTime * 73) * shake * 5;
+        view.shakeY = Math.cos(simTime * 61) * shake * 3;
+        shake *= Math.pow(0.055, dt);
+        drawBackground();
+        drawTable();
+        for (const peg of pegs) { peg.pulse *= Math.pow(0.08, dt); drawPeg(peg); }
+        drawFlipper(flippers.left);
+        drawFlipper(flippers.right);
+        for (const target of targets) { target.pulse *= Math.pow(0.08, dt); drawTarget(target); }
+        for (const bumper of bumpers) { bumper.pulse *= Math.pow(0.08, dt); drawBumper(bumper); }
+        const sorted = [...marbles].sort((a, b) => a.y - b.y);
+        for (const marble of sorted) drawMarble(marble);
+        drawRails();
+        drawEffects(dt);
+        updateAudioBars();
+      }
+
+      function frame(now) {
+        const dt = Math.min(0.05, Math.max(0, (now - lastFrame) / 1000));
+        lastFrame = now;
+        accumulator += dt;
+        while (accumulator >= FIXED_STEP) {
+          physicsStep(FIXED_STEP);
+          accumulator -= FIXED_STEP;
+        }
+        render(dt);
+        frameCounter++;
+        fpsTimer += dt;
+        hudTimer += dt;
+        if (fpsTimer >= 0.5) {
+          ui.fps.textContent = Math.round(frameCounter / fpsTimer) + ' FPS';
+          frameCounter = 0; fpsTimer = 0;
+        }
+        if (hudTimer >= 0.08) { updateHUD(); hudTimer = 0; }
+        requestAnimationFrame(frame);
+      }
+
+      function setFlipper(side, pressed) {
+        const f = flippers[side];
+        if (!f) return;
+        f.pressed = pressed;
+        const button = side === 'left' ? ui.flipLeft : ui.flipRight;
+        button.classList.toggle('active', pressed);
+        if (pressed) initAudio();
+      }
+
+      function bindHold(button, side) {
+        const release = () => setFlipper(side, false);
+        button.addEventListener('pointerdown', (event) => { event.preventDefault(); button.setPointerCapture(event.pointerId); setFlipper(side, true); });
+        button.addEventListener('pointerup', release);
+        button.addEventListener('pointercancel', release);
+        button.addEventListener('pointerleave', release);
+        button.addEventListener('click', () => { setFlipper(side, true); setTimeout(() => setFlipper(side, false), 130); });
+      }
+
+      $('drop20').addEventListener('click', () => { initAudio(); spawnMarble(20, true); playImpact('target', 1.1, combo); });
+      $('dropOne').addEventListener('click', () => { initAudio(); spawnMarble(1); playImpact('marble', 0.7, combo); });
+      $('resetTop').addEventListener('click', resetTable);
+      $('soundBtn').addEventListener('click', toggleSound);
+      $('nudgeBtn').addEventListener('click', () => nudge(0));
+      ui.autoDrop.addEventListener('change', () => { autoDrop = ui.autoDrop.checked; autoTimer = 0.25; if (autoDrop) { initAudio(); showToast('AUTO DROP ENABLED'); } });
+      bindHold(ui.flipLeft, 'left');
+      bindHold(ui.flipRight, 'right');
+
+      canvas.addEventListener('pointerdown', (event) => {
+        const rect = canvas.getBoundingClientRect();
+        const px = event.clientX - rect.left, py = event.clientY - rect.top;
+        const tablePoint = unproject(px, py);
+        if (tablePoint.x < TABLE.left || tablePoint.x > TABLE.right || tablePoint.y < TABLE.top || tablePoint.y > TABLE.bottom) return;
+        pointer = { id: event.pointerId, startX: px, startY: py, x: px, y: py, tablePoint, dragged: false };
+        canvas.setPointerCapture(event.pointerId);
+      });
+      canvas.addEventListener('pointermove', (event) => {
+        if (!pointer || pointer.id !== event.pointerId) return;
+        const rect = canvas.getBoundingClientRect();
+        pointer.x = event.clientX - rect.left; pointer.y = event.clientY - rect.top;
+        if (Math.hypot(pointer.x - pointer.startX, pointer.y - pointer.startY) > 8) pointer.dragged = true;
+      });
+      canvas.addEventListener('pointerup', (event) => {
+        if (!pointer || pointer.id !== event.pointerId) return;
+        if (pointer.dragged) nudge(clamp((pointer.x - pointer.startX) / 90, -1, 1));
+        else spawnAt(pointer.tablePoint.x, pointer.tablePoint.y);
+        pointer = null;
+      });
+      canvas.addEventListener('pointercancel', () => { pointer = null; });
+
+      window.addEventListener('keydown', (event) => {
+        if (event.target && /INPUT|TEXTAREA|SELECT/.test(event.target.tagName)) return;
+        if (event.code === 'ArrowLeft' || event.code === 'KeyA') { setFlipper('left', true); event.preventDefault(); }
+        if (event.code === 'ArrowRight' || event.code === 'KeyD') { setFlipper('right', true); event.preventDefault(); }
+        if (event.code === 'Space') { nudge(0); event.preventDefault(); }
+        if (event.code === 'KeyB' && !event.repeat) { initAudio(); spawnMarble(20, true); playImpact('target', 1.1, combo); }
+        if (event.code === 'Digit1' && !event.repeat) { initAudio(); spawnMarble(1); }
+        if (event.code === 'KeyR' && !event.repeat) resetTable();
+        if (event.code === 'KeyM' && !event.repeat) toggleSound();
+      });
+      window.addEventListener('keyup', (event) => {
+        if (event.code === 'ArrowLeft' || event.code === 'KeyA') setFlipper('left', false);
+        if (event.code === 'ArrowRight' || event.code === 'KeyD') setFlipper('right', false);
+      });
+      window.addEventListener('blur', () => { setFlipper('left', false); setFlipper('right', false); });
+      window.addEventListener('resize', resize);
+      if (window.ResizeObserver) new ResizeObserver(resize).observe(wrap);
+
+      // A small opening burst makes the sandbox alive on the very first frame.
+      resize();
+      spawnMarble(14, false, true);
+      updateHUD();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>
