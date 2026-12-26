@@ -3,6 +3,6 @@ package-lock.json
 results/
 play.png
 race-results.json
-r3-*.png
+r[0-9]-*.png
 orrery.blend*
 still.png
