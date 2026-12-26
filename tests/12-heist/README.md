@@ -11,6 +11,8 @@ Code that opens eight kinds of lock, and a film of the break-in.
 | Nemotron 3.5 30B | [solver](nemotron/crack.js) | does not run | 13 min | The code does not run. |
 | NemoChonk 95B, Mistral's server | [page](nemochonk-mistral/index.html) · [solver](nemochonk-mistral/crack.js) | 22/24 | 68 min |  |
 | NemoChonk 95B, community server | [page](nemochonk-community/index.html) · [solver](nemochonk-community/crack.js) | **23/24** | 33 min |  |
+| Qwen4 35B on Seppia, RTX 3090 | [page](qwen-3090/index.html) · [solver](qwen-3090/crack.js) | 18/24 | 37 min |  |
+| Qwen4 35B on Seppia, RTX PRO 6000 | [page](qwen-pro-6000/index.html) · [solver](qwen-pro-6000/crack.js) | 21/24 | 49 min |  |
 
 ## How it is checked
 

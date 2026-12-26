@@ -10,6 +10,8 @@ A small arcade game with three bugs. Find and fix them all.
 | Muse Glimmer 30B | [page](muse/index.html) | **10/10** | 1 min |  |
 | NemoChonk 95B, Mistral's server | [page](nemochonk-mistral/index.html) | **10/10** | 3 min |  |
 | NemoChonk 95B, community server | [page](nemochonk-community/index.html) | **10/10** | 1 min |  |
+| Qwen4 35B on Seppia, RTX 3090 | [page](qwen-3090/index.html) | **10/10** | 4 min |  |
+| Qwen4 35B on Seppia, RTX PRO 6000 | [page](qwen-pro-6000/index.html) | **10/10** | 2 min |  |
 
 ## How it is checked
 

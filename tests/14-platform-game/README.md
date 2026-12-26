@@ -11,6 +11,8 @@ A platform game with floating islands, coins and two levels.
 | Nemotron 3.5 30B | [page](nemotron/index.html) | 0/26 | 4 min | Does not start. |
 | NemoChonk 95B, Mistral's server | [page](nemochonk-mistral/index.html) | **26/26** | 29 min |  |
 | NemoChonk 95B, community server | [page](nemochonk-community/index.html) | **26/26** | 10 min |  |
+| Qwen4 35B on Seppia, RTX 3090 | – | nothing made | 75 min | Two goes. The first ran out of time and the server crashed in the second. |
+| Qwen4 35B on Seppia, RTX PRO 6000 | [page](qwen-pro-6000/index.html) | 22/26 | 75 min | The picture only fills part of the screen. |
 
 ## How it is checked
 

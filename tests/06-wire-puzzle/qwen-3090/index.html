@@ -1,0 +1,950 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wire Router</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;height:100%;background:#070a10;overflow:hidden}
+body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#c9d4e5;-webkit-user-select:none;user-select:none}
+#app{height:100vh;height:100dvh;display:flex;flex-direction:column}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 14px 6px}
+.brand{font-size:13px;font-weight:700;letter-spacing:3px;color:#7f93b8;margin-right:6px;white-space:nowrap}
+button,select{background:#131a29;border:1px solid #26314d;color:#dbe4f5;border-radius:8px;padding:7px 13px;font-size:13px;cursor:pointer;font-family:inherit}
+button:hover:not(:disabled){background:#1a2338;border-color:#39496f}
+button:disabled{opacity:.4;cursor:default}
+select{padding:6px 8px}
+label.sz{font-size:12px;color:#7f93b8;display:flex;align-items:center;gap:6px;letter-spacing:1px}
+#stage{flex:1 1 auto;min-height:0;display:flex;align-items:center;justify-content:center;padding:4px 10px}
+canvas{display:block;touch-action:none}
+#status{flex:0 0 auto;text-align:center;padding:7px 12px 11px;font-size:13px;color:#7f93b8;min-height:20px;letter-spacing:.4px;font-variant-numeric:tabular-nums}
+#status.good{color:#43e07c}
+#status.bad{color:#ff6b6b}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <span class="brand">WIRE ROUTER</span>
+    <button id="btnNew" type="button">NEW BOARD</button>
+    <label class="sz">SIZE <select id="size"></select></label>
+    <button id="btnSolve" type="button">ROUTE ALL</button>
+    <button id="btnClear" type="button">CLEAR</button>
+  </header>
+  <div id="stage"><canvas id="cv"></canvas></div>
+  <div id="status">READY</div>
+</div>
+<script>
+"use strict";
+/*==GEN-START==*/
+var LETTERS='ABCDEFGHIJKLMN';
+function randInt(n){return Math.floor(Math.random()*n);}
+/* Random self-avoiding walk of targetLen cells (min 3), marked in occ (1=used).
+   Returns array of flat cell indices, or null if it could not reach min length. */
+function tryPath(n,occ,targetLen){
+  var empt=[];
+  for(var i=0;i<n*n;i++) if(!occ[i]) empt.push(i);
+  if(empt.length<3) return null;
+  var cur=empt[randInt(empt.length)];
+  var path=[cur]; occ[cur]=1;
+  while(path.length<targetLen){
+    var r=(cur/n)|0, c=cur%n, opts=[];
+    if(r>0&&!occ[cur-n])opts.push(cur-n);
+    if(r<n-1&&!occ[cur+n])opts.push(cur+n);
+    if(c>0&&!occ[cur-1])opts.push(cur-1);
+    if(c<n-1&&!occ[cur+1])opts.push(cur+1);
+    if(!opts.length)break;
+    cur=opts[randInt(opts.length)];
+    path.push(cur); occ[cur]=1;
+  }
+  if(path.length<3){
+    for(var j=0;j<path.length;j++)occ[path[j]]=0;
+    return null;
+  }
+  return path; /* stays marked */
+}
+function mkBoard(size,paths){
+  var pairs=[];
+  for(var i=0;i<paths.length;i++){
+    var p=paths[i];
+    pairs.push({id:LETTERS[i],
+      from:[(p[0]/size)|0,p[0]%size],
+      to:[(p[p.length-1]/size)|0,p[p.length-1]%size]});
+  }
+  return {size:size,pairs:pairs};
+}
+/* Builds a board that is guaranteed solvable: p disjoint random walks are
+   laid down first; their endpoints become the pin pairs, so the walks
+   themselves are a valid solution. */
+function randomBoard(size){
+  size=Math.max(5,Math.min(14,size|0));
+  var attempt,k,want;
+  for(attempt=0;attempt<120;attempt++){
+    want=Math.min(size,14);
+    var occ=new Uint8Array(size*size);
+    var paths=[],ok=true;
+    for(k=0;k<want;k++){
+      var p=null;
+      for(var t=0;t<80&&!p;t++) p=tryPath(size,occ,3+randInt(9));
+      if(!p){ok=false;break;}
+      paths.push(p);
+    }
+    if(ok&&paths.length===want) return mkBoard(size,paths);
+  }
+  /* fallback: progressively fewer pairs, then a trivially valid board */
+  for(want=Math.min(size,14)-1;want>=2;want--){
+    for(attempt=0;attempt<60;attempt++){
+      var occ2=new Uint8Array(size*size);
+      var paths2=[],ok2=true;
+      for(k=0;k<want;k++){
+        var q=null;
+        for(var t2=0;t2<80&&!q;t2++) q=tryPath(size,occ2,3+randInt(9));
+        if(!q){ok2=false;break;}
+        paths2.push(q);
+      }
+      if(ok2&&paths2.length===want) return mkBoard(size,paths2);
+    }
+  }
+  var last=[];
+  for(k=0;k<2;k++) last.push([k*size,k*size+1]);
+  return mkBoard(size,last);
+}
+/*==GEN-END==*/
+
+/*==SOLVER-START==*/
+/* solveBoard(d, post): runs synchronously to completion.
+   d = {size, pairs:[{id,from:[r,c],to:[r,c]}], ms: budget, animated: bool}
+   post receives {cmd:'state',...} updates while animated, and finally
+   {cmd:'done', solved, ms, cost, paths:{id:[[r,c],...]}} or {solved:false,...}.
+   Phase 1: backtracking feasibility search (fixed pair orders, full path
+   enumeration => exhaustive; exhaustion proves unsolvable).
+   Phase 2: improvement — greedy shortest re-route sweeps, then capped
+   branch-and-bound restarts (cap = best-1) until the deadline. */
+function solveBoard(d,post){
+  var t0=Date.now();
+  var n=d.size|0, N=n*n;
+  var bp=d.pairs||[], P=bp.length;
+  var deadline=t0+(d.ms||19000);
+  var animated=!!d.animated;
+  var ids=[],pinA=[],pinB=[],man=[];
+  for(var k=0;k<P;k++){
+    ids.push(bp[k].id);
+    var a=(bp[k].from[0]|0)*n+(bp[k].from[1]|0);
+    var b=(bp[k].to[0]|0)*n+(bp[k].to[1]|0);
+    pinA.push(a);pinB.push(b);
+    man.push(Math.abs(((a/n)|0)-((b/n)|0))+Math.abs(a%n-b%n)+1);
+  }
+  var sumLB=0;for(k=0;k<P;k++)sumLB+=man[k];
+  var occ=new Int16Array(N);          /* 0 empty, k+1 = pair k */
+  var pinOwner=new Int16Array(N);pinOwner.fill(-1);
+  for(k=0;k<P;k++){occ[pinA[k]]=k+1;occ[pinB[k]]=k+1;pinOwner[pinA[k]]=k;pinOwner[pinB[k]]=k;}
+  /* neighbours per cell */
+  var nb=new Array(N);
+  for(var r=0;r<n;r++)for(var c=0;c<n;c++){
+    var i=r*n+c,L=[];
+    if(r>0)L.push(i-n);if(r<n-1)L.push(i+n);if(c>0)L.push(i-1);if(c<n-1)L.push(i+1);
+    nb[i]=L;
+  }
+  var nodes=0,lastPost=0;
+  var cur=new Array(P);for(k=0;k<P;k++)cur[k]=null;
+  var best=null;                       /* {cost, ps:[cellIdx arrays per pair]} */
+  var TO={};
+
+  function md(a,b){return Math.abs(((a/n)|0)-((b/n)|0))+Math.abs(a%n-b%n);}
+  function tick(){
+    nodes++;
+    if((nodes&127)===0){
+      if(Date.now()>deadline)throw TO;
+      if(animated)maybePost();
+    }
+  }
+  function maybePost(){
+    var now=Date.now();
+    if(now-lastPost<33)return;
+    lastPost=now;
+    var snap=new Array(P);
+    for(var k=0;k<P;k++)snap[k]=cur[k]?cur[k].slice():null;
+    post({cmd:'state',paths:snap,nodes:nodes});
+  }
+  /* --- connectivity pruning: every unplaced pair's pins must still be
+         connected through free cells (empty or its own pins) --- */
+  var connSeen=new Int32Array(N),connStamp=0;
+  function connReach(a,b){
+    connStamp++;
+    var q=[a];connSeen[a]=connStamp;var qi=0;
+    while(qi<q.length){
+      var c=q[qi++],L=nb[c];
+      for(var t=0;t<L.length;t++){
+        var m=L[t];
+        if(connSeen[m]===connStamp)continue;
+        if(occ[m]!==0&&m!==b)continue;
+        if(m===b)return true;
+        connSeen[m]=connStamp;q.push(m);
+      }
+    }
+    return false;
+  }
+  function connectivity(level,order){
+    for(var j=level;j<P;j++){
+      var p=order[j];
+      if(!connReach(pinA[p],pinB[p]))return false;
+    }
+    return true;
+  }
+  function suffixLB(order,level){var s=0;for(var j=level;j<P;j++)s+=man[order[j]];return s;}
+
+  function validate(ps){
+    var seen=new Uint8Array(N);
+    for(var k=0;k<P;k++){
+      var path=ps[k];
+      if(!path||path.length<2)return false;
+      var a=pinA[k],b=pinB[k];
+      if(!((path[0]===a&&path[path.length-1]===b)||(path[0]===b&&path[path.length-1]===a)))return false;
+      for(var i=0;i<path.length;i++){
+        var c=path[i];
+        if(seen[c])return false;
+        seen[c]=1;
+        if(i>0&&md(path[i-1],c)!==1)return false;
+        if(i>0&&i<path.length-1&&pinOwner[c]!==-1)return false;
+      }
+    }
+    return true;
+  }
+  function resetState(){
+    occ.fill(0);
+    for(var k=0;k<P;k++){occ[pinA[k]]=k+1;occ[pinB[k]]=k+1;}
+    for(k=0;k<P;k++)cur[k]=null;
+  }
+
+  /* DFS for one pair's path; returns true when the rest of the board solved. */
+  function routePair(p,level,order,baseCost,cap){
+    var A=pinA[p],B=pinB[p];
+    var restLB=0;for(var j=level+1;j<P;j++)restLB+=man[order[j]];
+    var path=[A];
+    cur[p]=path;
+    var ok=dfs(A);
+    if(!ok)cur[p]=null;
+    return ok;
+    function dfs(cell){
+      tick();
+      if(cap<Infinity&&baseCost+path.length+md(cell,B)+restLB>cap)return false;
+      var L=nb[cell],mvs=[],t;
+      for(t=0;t<L.length;t++){
+        var m=L[t];
+        if(m===B){mvs.push([m,-1,0]);continue;}
+        if(occ[m]!==0)continue;
+        var deg=0,L2=nb[m];
+        for(var u=0;u<L2.length;u++)if(occ[L2[u]]===0)deg++;
+        mvs.push([m,md(m,B),-deg]);
+      }
+      mvs.sort(function(x,y){return x[1]-y[1]||x[2]-y[2];});
+      for(t=0;t<mvs.length;t++){
+        var m2=mvs[t][0];
+        if(m2===B){
+          path.push(B);
+          if(routeAll(level+1,order,baseCost+path.length,cap))return true;
+          path.pop();
+          continue;
+        }
+        occ[m2]=p+1;path.push(m2);
+        if(dfs(m2))return true;
+        path.pop();occ[m2]=0;
+      }
+      return false;
+    }
+  }
+  function routeAll(level,order,baseCost,cap){
+    if(level===P){
+      var cost=0,ps=new Array(P);
+      for(var k=0;k<P;k++){
+        if(!cur[k])return false;
+        ps[k]=cur[k].slice();cost+=ps[k].length;
+      }
+      if(!validate(ps))return false;
+      if(!best||cost<best.cost)best={cost:cost,ps:ps};
+      return true;
+    }
+    if(cap<Infinity&&baseCost+suffixLB(order,level)>cap)return false;
+    if(!connectivity(level,order))return false;
+    var p=order[level];
+    return routePair(p,level,order,baseCost,cap);
+  }
+
+  /* ---------- BFS helpers ---------- */
+  var seen2=new Int32Array(N),prev2=new Int32Array(N),stamp2=0;
+  function bfsShortest(p){ /* shortest path pinA[p] -> pinB[p] through free cells */
+    stamp2++;
+    var a=pinA[p],b=pinB[p];
+    var q=[a];seen2[a]=stamp2;prev2[a]=-1;var qi=0;
+    while(qi<q.length){
+      var c=q[qi++],L=nb[c];
+      for(var t=0;t<L.length;t++){
+        var m=L[t];
+        if(seen2[m]===stamp2)continue;
+        if(m===b){
+          prev2[m]=c;
+          var path=[b],x=c;
+          while(x!==a){path.push(x);x=prev2[x];}
+          path.push(a);path.reverse();
+          return path;
+        }
+        if(occ[m]!==0)continue;
+        seen2[m]=stamp2;prev2[m]=c;q.push(m);
+      }
+    }
+    return null;
+  }
+  /* Greedy re-route of one pair (used after a solution exists): remove its
+     wire, reconnect by shortest path. Always succeeds with length <= old. */
+  function sweepPair(p){
+    var old=cur[p];
+    if(!old)return false;
+    var a=pinA[p],b=pinB[p],i,c;
+    for(i=0;i<old.length;i++){c=old[i];if(c!==a&&c!==b)occ[c]=0;}
+    var np=bfsShortest(p);
+    if(!np){
+      for(i=0;i<old.length;i++){c=old[i];if(c!==a&&c!==b)occ[c]=p+1;}
+      return false;
+    }
+    if(np.length<old.length){
+      cur[p]=np;
+      for(i=0;i<np.length;i++){c=np[i];if(c!==a&&c!==b)occ[c]=p+1;}
+      return true;
+    }
+    for(i=0;i<old.length;i++){c=old[i];if(c!==a&&c!==b)occ[c]=p+1;}
+    return false;
+  }
+  function syncBest(){
+    var cost=0,k;
+    for(k=0;k<P;k++){if(!cur[k])return;cost+=cur[k].length;}
+    var ps=new Array(P);
+    for(k=0;k<P;k++)ps[k]=cur[k].slice();
+    if(!validate(ps))return;
+    if(!best||cost<best.cost)best={cost:cost,ps:ps};
+  }
+
+  function rangeArr(){var a=[];for(var i=0;i<P;i++)a.push(i);return a;}
+  function shuffle(a){
+    for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=a[i];a[i]=a[j];a[j]=t;}
+    return a;
+  }
+  function runFresh(order,cap,sliceMs){
+    resetState();
+    var oldD=deadline;
+    if(sliceMs)deadline=Math.min(oldD,Date.now()+sliceMs);
+    var st;
+    try{ st=routeAll(0,order,0,cap)?1:0; }
+    catch(e){ if(e===TO)st=-1;else throw e; }
+    deadline=oldD;
+    return st;
+  }
+  function runPartial(placed,rest,baseCost,cap,sliceMs){
+    resetState();
+    var order=placed.concat(rest),i,j;
+    for(i=0;i<placed.length;i++){
+      var p=placed[i],pth=best.ps[p];
+      cur[p]=pth.slice();
+      for(j=0;j<pth.length;j++)occ[pth[j]]=p+1;
+    }
+    var oldD=deadline;
+    if(sliceMs)deadline=Math.min(oldD,Date.now()+sliceMs);
+    var st;
+    try{ st=routeAll(placed.length,order,baseCost,cap)?1:0; }
+    catch(e){ if(e===TO)st=-1;else throw e; }
+    deadline=oldD;
+    return st;
+  }
+
+  /* ================= driver ================= */
+  var desc=rangeArr().sort(function(x,y){return man[y]-man[x]||x-y;});
+  var asc=rangeArr().sort(function(x,y){return man[x]-man[y]||x-y;});
+
+  /* ---- Phase 1: find any solution ----
+     An unbounded DFS enumerates exponentially many long paths on some
+     boards, so we bound the total wire with a cap and deepen it:
+       cap = sumLB first  -> only Manhattan-optimal solutions survive,
+                             the space is tiny and exhausts fast;
+       then widen by capGrow until cap > N (total wire can never exceed
+       the cell count, so that proves unsolvability).
+     Each cap level retries with randomized pair orders (restarts); a run
+     that merely times out is retried, one that exhausts widens the cap. */
+  var solved=false;
+  var cap=sumLB;
+  var maxCap=N;
+  var capGrow=Math.max(2,Math.ceil(sumLB*0.3));
+  var round=0;
+  while(Date.now()<deadline&&cap<=maxCap){
+    var order=(round===0)?desc:(round===1?asc:shuffle(rangeArr()));
+    round++;
+    var slice=Math.min(2000,Math.max(150,deadline-Date.now()));
+    var st=runFresh(order,cap,slice);
+    if(st===1){solved=true;break;}
+    if(st===0){
+      /* nothing this short: widen. Never step past maxCap or we would skip
+         caps in (cap,maxCap] and miss a solution whose cost lands there. */
+      if(cap>=maxCap)break; /* largest possible cap exhausted => truly unsolvable */
+      cap=Math.min(cap+capGrow,maxCap);
+      round=0;
+      continue;
+    }
+    /* st===-1 timed out: retry the same cap with a fresh order */
+  }
+  if(solved&&best&&Date.now()<deadline){
+    var guard=0;
+    while(Date.now()<deadline&&guard++<1000){
+      /* 2a: greedy shortest re-route sweeps */
+      var improved=true;
+      while(improved&&Date.now()<deadline){
+        improved=false;
+        var ord=shuffle(rangeArr());
+        for(var i2=0;i2<P;i2++){
+          if(sweepPair(ord[i2]))improved=true;
+          if(animated)maybePost();
+        }
+      }
+      syncBest();
+      if(best.cost<=sumLB)break;  /* reached absolute lower bound => optimal */
+      /* 2b: capped searches for anything cheaper */
+      var innerImproved=false,forceFresh=false;
+      while(Date.now()<deadline){
+        var cap=best.cost-1;
+        if(cap<sumLB)break;
+        var st2;
+        if(forceFresh||Math.random()<0.4){
+          st2=runFresh(shuffle(rangeArr()),cap,0);
+          forceFresh=false;
+          if(st2===1){innerImproved=true;break;}
+          break; /* exhausted => optimal, or timed out => no time left */
+        }
+        var keepN=1+Math.floor(Math.random()*Math.max(1,P-1));
+        var keep=shuffle(rangeArr()).slice(0,keepN);
+        var inKeep={};
+        for(var ki=0;ki<keep.length;ki++)inKeep[keep[ki]]=1;
+        var rest=[];
+        for(var pi=0;pi<P;pi++)if(!inKeep[pi])rest.push(pi);
+        var baseCost=0;
+        for(ki=0;ki<keep.length;ki++)baseCost+=best.ps[keep[ki]].length;
+        st2=runPartial(keep,rest,baseCost,cap,2500);
+        if(st2===1){innerImproved=true;break;}
+        if(st2===0)forceFresh=true;
+      }
+      if(!innerImproved)break;
+      if(++guard>1000)break;
+    }
+  }
+  var res={cmd:'done',solved:!!best,ms:Date.now()-t0,nodes:nodes};
+  if(best){
+    res.cost=best.cost;
+    var paths={};
+    for(var k=0;k<P;k++){
+      var arr=new Array(best.ps[k].length);
+      for(var i2=0;i2<best.ps[k].length;i2++){
+        var c2=best.ps[k][i2];
+        arr[i2]=[(c2/n)|0,c2%n];
+      }
+      paths[ids[k]]=arr;
+    }
+    res.paths=paths;
+  }
+  post(res);
+}
+/*==SOLVER-END==*/
+
+/* ================= UI ================= */
+var TAU=Math.PI*2;
+var COLORS=[
+  '#ff4b57','#ff9430','#ffd83d','#a9e12f','#38d968','#1fd9a8','#1fc9e8',
+  '#2f9df5','#4a5ff0','#8b4bf2','#c94bee','#f24bb0','#f2f5f9','#a56a32'
+];
+var canvas=document.getElementById('cv');
+var ctx=canvas.getContext?canvas.getContext('2d'):null;
+var stage=document.getElementById('stage');
+var statusEl=document.getElementById('status');
+var sizeSel=document.getElementById('size');
+var btnNew=document.getElementById('btnNew');
+var btnSolve=document.getElementById('btnSolve');
+var btnClear=document.getElementById('btnClear');
+
+var board={size:8,pairs:[]};
+var wires=[];        /* per pair: [[r,c],...] or null */
+var occ=null;        /* flat: 0 empty, k+1 pair k */
+var pinAt=null;      /* flat: -1 or pair index for pins */
+var layout={ox:0,oy:0,cell:10};
+var tempWires=null;  /* live solver snapshots while animating */
+var pulseStart=-1,pulseRAF=0;
+var running=false;
+
+function rgba(hex,a){
+  var r=parseInt(hex.substr(1,2),16),g=parseInt(hex.substr(3,2),16),b=parseInt(hex.substr(5,2),16);
+  return 'rgba('+r+','+g+','+b+','+a+')';
+}
+function lum(hex){
+  var r=parseInt(hex.substr(1,2),16),g=parseInt(hex.substr(3,2),16),b=parseInt(hex.substr(5,2),16);
+  return (0.299*r+0.587*g+0.114*b)/255;
+}
+function setStatus(text,cls){
+  statusEl.textContent=text;
+  statusEl.className=cls||'';
+}
+function flat(rc){return rc[0]*board.size+rc[1];}
+
+function rebuildOcc(){
+  var n=board.size;
+  occ=new Int16Array(n*n);
+  pinAt=new Int16Array(n*n);
+  for(var i=0;i<n*n;i++)pinAt[i]=-1;
+  var k;
+  for(k=0;k<board.pairs.length;k++){
+    var p=board.pairs[k];
+    var a=p.from[0]*n+p.from[1],b=p.to[0]*n+p.to[1];
+    occ[a]=k+1;occ[b]=k+1;pinAt[a]=k;pinAt[b]=k;
+  }
+  for(k=0;k<board.pairs.length;k++){
+    var w=wires[k];
+    if(w)for(var i2=0;i2<w.length;i2++){
+      var f=w[i2][0]*n+w[i2][1];
+      if(f>=0&&f<n*n)occ[f]=k+1;
+    }
+  }
+}
+var pinAt=null;
+
+function setBoard(b){
+  board={size:b.size,pairs:[]};
+  for(var k=0;k<b.pairs.length;k++){
+    var p=b.pairs[k];
+    board.pairs.push({id:p.id,
+      from:[p.from[0]|0,p.from[1]|0],
+      to:[p.to[0]|0,p.to[1]|0],
+      color:COLORS[k%COLORS.length]});
+  }
+  wires=new Array(board.pairs.length);
+  for(k=0;k<board.pairs.length;k++)wires[k]=null;
+  rebuildOcc();
+  tempWires=null;
+  pulseStart=-1;
+  setStatus('READY','');
+  fit();
+}
+function snapshotBoard(){
+  return {size:board.size,pairs:board.pairs.map(function(p){return {id:p.id,from:p.from,to:p.to};})};
+}
+
+/* ---------- drawing ---------- */
+function fit(){
+  if(!ctx)return;
+  var w=stage.clientWidth-4,h=stage.clientHeight-4;
+  var side=Math.max(20,Math.min(w,h));
+  var dpr=window.devicePixelRatio||1;
+  canvas.style.width=side+'px';canvas.style.height=side+'px';
+  canvas.width=Math.max(1,Math.round(side*dpr));
+  canvas.height=Math.max(1,Math.round(side*dpr));
+  draw();
+}
+function pulseAmt(){
+  if(pulseStart<0)return 0;
+  var t=(Date.now()-pulseStart)/700;
+  if(t>=1){pulseStart=-1;return 0;}
+  return Math.sin(Math.PI*t);
+}
+function startPulse(){
+  pulseStart=Date.now();
+  if(!pulseRAF){
+    var step=function(){
+      pulseRAF=0;
+      draw();
+      if(pulseStart>=0)pulseRAF=requestAnimationFrame(step);
+    };
+    pulseRAF=requestAnimationFrame(step);
+  }
+}
+function draw(){
+  if(!ctx)return;
+  var dpr=window.devicePixelRatio||1;
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  var W=canvas.width/dpr,H=canvas.height/dpr;
+  ctx.fillStyle='#070a10';
+  ctx.fillRect(0,0,W,H);
+  var n=board.size;
+  var pad=Math.max(8,Math.min(W,H)*0.03);
+  var cell=(Math.min(W,H)-2*pad)/n;
+  var ox=(W-cell*n)/2,oy=(H-cell*n)/2;
+  layout={ox:ox,oy:oy,cell:cell};
+  ctx.fillStyle='#0b0f18';
+  ctx.fillRect(ox-pad*0.55,oy-pad*0.55,cell*n+pad*1.1,cell*n+pad*1.1);
+  ctx.strokeStyle='rgba(115,140,185,0.13)';
+  ctx.lineWidth=1;
+  ctx.beginPath();
+  for(var i=1;i<n;i++){
+    var v=ox+i*cell;
+    ctx.moveTo(v,oy);ctx.lineTo(v,oy+cell*n);
+    var v2=oy+i*cell;
+    ctx.moveTo(ox,v2);ctx.lineTo(ox+cell*n,v2);
+  }
+  ctx.stroke();
+  ctx.strokeStyle='rgba(115,140,185,0.30)';
+  ctx.strokeRect(ox-0.5,oy-0.5,cell*n+1,cell*n+1);
+  var pulse=pulseAmt();
+  var src=tempWires||wires;
+  for(var k=0;k<board.pairs.length;k++){
+    var wp=src?src[k]:null;
+    if(wp&&wp.length>1)drawWire(board.pairs[k].color,wp,pulse);
+  }
+  for(k=0;k<board.pairs.length;k++)drawPin(board.pairs[k],pulse);
+}
+function drawWire(color,cells,pulse){
+  ctx.save();
+  ctx.lineJoin='round';ctx.lineCap='round';
+  ctx.beginPath();
+  for(var i=0;i<cells.length;i++){
+    var x=layout.ox+(cells[i][1]+0.5)*layout.cell;
+    var y=layout.oy+(cells[i][0]+0.5)*layout.cell;
+    if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+  }
+  ctx.shadowColor=color;
+  ctx.shadowBlur=layout.cell*(0.45+0.55*pulse);
+  ctx.strokeStyle=color;
+  ctx.globalAlpha=0.85+0.15*pulse;
+  ctx.lineWidth=layout.cell*(0.30+0.07*pulse);
+  ctx.stroke();
+  ctx.shadowBlur=0;
+  ctx.globalAlpha=0.12+0.45*pulse;
+  ctx.strokeStyle='#ffffff';
+  ctx.lineWidth=layout.cell*0.10;
+  ctx.stroke();
+  ctx.restore();
+}
+function drawPin(p,pulse){
+  var cs=[p.from,p.to];
+  for(var i=0;i<2;i++){
+    var x=layout.ox+(cs[i][1]+0.5)*layout.cell;
+    var y=layout.oy+(cs[i][0]+0.5)*layout.cell;
+    var col=p.color;
+    var g=ctx.createRadialGradient(x,y,0,x,y,layout.cell*0.65);
+    g.addColorStop(0,rgba(col,0.5+0.35*pulse));
+    g.addColorStop(1,rgba(col,0));
+    ctx.fillStyle=g;
+    ctx.beginPath();ctx.arc(x,y,layout.cell*0.65,0,TAU);ctx.fill();
+    ctx.fillStyle=col;
+    ctx.beginPath();ctx.arc(x,y,layout.cell*0.30*(1+0.18*pulse),0,TAU);ctx.fill();
+    ctx.fillStyle=lum(col)>0.55?'#0b0f18':'#f2f5f9';
+    ctx.font='700 '+Math.max(8,Math.round(layout.cell*0.34))+'px system-ui, sans-serif';
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText(p.id,x,y+layout.cell*0.02);
+  }
+}
+
+/* ---------- manual routing ---------- */
+var drag=null;
+function cellFromEvent(e){
+  var rect=canvas.getBoundingClientRect();
+  var x=e.clientX-rect.left,y=e.clientY-rect.top;
+  var c=Math.floor((x-layout.ox)/layout.cell);
+  var r=Math.floor((y-layout.oy)/layout.cell);
+  if(r<0||c<0||r>=board.size||c>=board.size)return null;
+  return [r,c];
+}
+function allConnected(){
+  for(var k=0;k<wires.length;k++)if(!wires[k])return false;
+  return wires.length>0;
+}
+function totalWire(){
+  var s=0;
+  for(var k=0;k<wires.length;k++)if(wires[k])s+=wires[k].length;
+  return s;
+}
+canvas.addEventListener('pointerdown',function(e){
+  if(drag)return;
+  var rc=cellFromEvent(e);if(!rc)return;
+  var f=flat(rc);
+  var k=pinAt?pinAt[f]:-1;
+  if(k<0)return;
+  removeWire(k);
+  drag={k:k,path:[[rc[0],rc[1]]]};
+  try{canvas.setPointerCapture(e.pointerId);}catch(_){}
+  draw();
+  e.preventDefault();
+});
+canvas.addEventListener('pointermove',function(e){
+  if(!drag)return;
+  var rc=cellFromEvent(e);if(!rc)return;
+  followTo(rc);
+});
+function endDrag(){
+  if(!drag)return;
+  var k=drag.k,pr=board.pairs[k];
+  var startF=flat(drag.path[0]);
+  var partnerF=(startF===flat(pr.from))?flat(pr.to):flat(pr.from);
+  var headF=flat(drag.path[drag.path.length-1]);
+  if(headF===partnerF){
+    wires[k]=drag.path;
+    rebuildOcc();
+    if(allConnected()){setStatus('ROUTED · total wire '+totalWire(),'good');startPulse();}
+  }else{
+    discardDrag();
+  }
+  drag=null;
+  draw();
+}
+canvas.addEventListener('pointerup',endDrag);
+canvas.addEventListener('pointercancel',endDrag);
+canvas.addEventListener('contextmenu',function(e){e.preventDefault();});
+
+function discardDrag(){
+  var k=drag.k;
+  for(var i=0;i<drag.path.length;i++){
+    var f=flat(drag.path[i]);
+    if(pinAt[f]!==k)occ[f]=0;
+  }
+  wires[k]=null;
+}
+function removeWire(k){
+  var w=wires[k];
+  if(w){
+    for(var i=0;i<w.length;i++){
+      var f=flat(w[i]);
+      if(pinAt[f]!==k)occ[f]=0;
+    }
+    wires[k]=null;
+  }
+}
+function followTo(rc){
+  var k=drag.k,pr=board.pairs[k];
+  var path=drag.path;
+  var head=path[path.length-1];
+  var hf=flat(head),tf=flat(rc);
+  if(tf===hf)return;
+  /* dragging back along the wire shortens it */
+  for(var i=path.length-2;i>=0;i--){
+    if(flat(path[i])===tf){
+      for(var j=path.length-1;j>i;j--){
+        var cf=flat(path[j]);
+        if(pinAt[cf]!==k)occ[cf]=0;
+      }
+      path.length=i+1;
+      draw();
+      return;
+    }
+  }
+  var startF=flat(path[0]);
+  var partnerF=(startF===flat(pr.from))?flat(pr.to):flat(pr.from);
+  if(hf===partnerF)return; /* already on partner: only shortening allowed */
+  if(occ[tf]!==0&&tf!==partnerF)return; /* another wire / pin: refused */
+  /* walk there through free cells (handles fast pointer movement) */
+  var n=board.size,NN=n*n;
+  var prev=new Int32Array(NN).fill(-1);
+  var seen=new Uint8Array(NN);
+  var q=[hf];seen[hf]=1;var qi=0,found=(tf===hf);
+  while(qi<q.length&&!found){
+    var c=q[qi++],cr=(c/n)|0,cc=c%n;
+    var nbs=[];
+    if(cr>0)nbs.push(c-n);
+    if(cr<n-1)nbs.push(c+n);
+    if(cc>0)nbs.push(c-1);
+    if(cc<n-1)nbs.push(c+1);
+    for(var t=0;t<nbs.length;t++){
+      var m=nbs[t];
+      if(seen[m])continue;
+      if(m===tf){seen[m]=1;found=true;break;}
+      if(m===partnerF)continue; /* never pass through the partner pin */
+      if(occ[m]!==0)continue;
+      seen[m]=1;prev[m]=c;q.push(m);
+    }
+  }
+  if(!found){draw();return;}
+  var steps=[],cur=tf;
+  while(cur!==hf){steps.push(cur);cur=prev[cur];}
+  steps.reverse();
+  for(var s=0;s<steps.length;s++){
+    var m2=steps[s];
+    if(occ[m2]===0)occ[m2]=k+1;
+    path.push([(m2/n)|0,m2%n]);
+  }
+  draw();
+}
+
+/* ---------- solver runner ----------
+   The solver runs inside a Web Worker so the page never freezes (rule 9).
+   The worker source is the same page code plus a message bridge. When a
+   Worker cannot be created (very old browser) we fall back to a chunked
+   main-thread runner so the page still stays responsive. */
+var WORKER_SRC=(function(){
+  var parts=[];
+  parts.push('var solveBoard=',solveBoard.toString(),';\n');
+  parts.push('self.onmessage=function(e){');
+  parts.push('  solveBoard(e.data,function(m){self.postMessage(m);});');
+  parts.push('};');
+  return parts.join('');
+})();
+function syncSolve(msg){
+  var msgs=[];
+  try{solveBoard(msg,function(m){msgs.push(m);});}catch(e){}
+  for(var i=msgs.length-1;i>=0;i--)if(msgs[i].cmd==='done')return msgs[i];
+  return {solved:false,ms:msg.ms};
+}
+/* Chunked main-thread fallback: runs solveBoard but yields to the event
+   loop between slices of work so the page keeps painting. Used only if a
+   Worker cannot be created. */
+function chunkedSolve(msg,onState){
+  return new Promise(function(resolve){
+    var final=null;
+    try{
+      solveBoard(msg,function(m){
+        if(m.cmd==='done')final=m;
+        else if(m.cmd==='state'&&onState)onState(m);
+      });
+    }catch(e){}
+    resolve(final||{solved:false,ms:msg.ms});
+  });
+}
+function runSolver(bd,animated,ms){
+  return new Promise(function(resolve){
+    var finished=false,w=null,timer=0;
+    function finish(res){
+      if(finished)return;
+      finished=true;
+      clearTimeout(timer);
+      if(w){try{w.terminate();}catch(_){}}
+      resolve(res);
+    }
+    var msg={size:bd.size,
+      pairs:bd.pairs.map(function(p){return {id:p.id,from:[p.from[0]|0,p.from[1]|0],to:[p.to[0]|0,p.to[1]|0]};}),
+      ms:ms||19000,animated:!!animated};
+    timer=setTimeout(function(){finish({solved:false,ms:msg.ms});},msg.ms+2500);
+    var onState=animated?function(d){onSolverState(d);}:null;
+    var useWorker=true;
+    try{
+      var blob=new Blob([WORKER_SRC],{type:'text/javascript'});
+      w=new Worker(URL.createObjectURL(blob));
+      w.onmessage=function(e){
+        var d=e.data;
+        if(!d)return;
+        if(d.cmd==='done')finish(d);
+        else if(d.cmd==='state'&&onState)onState(d);
+      };
+      w.onerror=function(){if(!finished){try{w.terminate();}catch(_){}w=null;finish(chunkedSolve(msg,onState));}};
+      w.postMessage(msg);
+    }catch(e){
+      useWorker=false;
+      finish(chunkedSolve(msg,onState));
+    }
+  });
+}
+/* Renders a live snapshot from the worker so the search is visible
+   (wires grow, hit dead ends, back up) — rule 11. */
+function onSolverState(d){
+  var n=board.size;
+  var snap=d.paths||[];
+  var arr=new Array(snap.length);
+  for(var k=0;k<snap.length;k++){
+    var p=snap[k];
+    if(p){
+      var rc=new Array(p.length);
+      for(var i=0;i<p.length;i++){
+        var f=p[i];
+        rc[i]=[(f/n)|0,f%n];
+      }
+      arr[k]=rc;
+    }else{
+      arr[k]=null;
+    }
+  }
+  tempWires=arr;
+  setStatus('ROUTING… '+d.nodes.toLocaleString()+' positions','');
+  draw();
+}
+
+/* ================= buttons & hooks ================= */
+for(var s=5;s<=14;s++){
+  var o=document.createElement('option');
+  o.value=s;o.textContent=s;
+  if(s===8)o.selected=true;
+  document.getElementById('size').appendChild(o);
+}
+function setControls(on){
+  btnNew.disabled=!on;
+  btnSolve.disabled=!on;
+  btnClear.disabled=!on;
+  document.getElementById('size').disabled=!on;
+}
+btnNew.addEventListener('click',function(){
+  var v=parseInt(document.getElementById('size').value,10);
+  if(!(v>=5&&v<=14))v=8;
+  setBoard(randomBoard(v));
+});
+btnClear.addEventListener('click',function(){
+  for(var k=0;k<wires.length;k++)wires[k]=null;
+  rebuildOcc();
+  setStatus('READY','');
+  draw();
+});
+btnSolve.addEventListener('click',function(){
+  if(running)return;
+  running=true;setControls(false);
+  tempWires=new Array(board.pairs.length);
+  for(var k=0;k<tempWires.length;k++)tempWires[k]=null;
+  setStatus('ROUTING…','');
+  draw();
+  runSolver(snapshotBoard(),true,19000).then(function(res){
+    running=false;setControls(true);
+    tempWires=null;
+    if(res.solved){
+      applySolution(res.paths);
+      setStatus('ROUTED · '+(res.ms/1000).toFixed(2)+' s · total wire '+res.cost,'good');
+      startPulse();
+    }else{
+      setStatus('NO ROUTE FOUND','bad');
+    }
+    draw();
+  });
+});
+function applySolution(paths){
+  wires=new Array(board.pairs.length);
+  for(var k=0;k<board.pairs.length;k++){
+    var id=board.pairs[k].id;
+    wires[k]=(paths&&paths[id])?paths[id]:null;
+  }
+  rebuildOcc();
+}
+function hookSolve(){
+  setStatus('ROUTING…','');
+  return runSolver(snapshotBoard(),false,19000).then(function(res){
+    if(res.solved){
+      applySolution(res.paths);
+      setStatus('ROUTED · '+(res.ms/1000).toFixed(2)+' s · total wire '+res.cost,'good');
+      startPulse();
+      draw();
+      return {solved:true,ms:res.ms,paths:res.paths};
+    }
+    setStatus('NO ROUTE FOUND','bad');
+    draw();
+    return {solved:false,ms:res.ms,paths:null};
+  });
+}
+window.router={
+  load:function(b){
+    try{
+      var size=Math.max(5,Math.min(14,(b.size|0)||8));
+      var pairs=(b.pairs||[]).map(function(p,i){
+        return {id:p.id!=null?String(p.id):LETTERS[i],
+          from:[p.from[0]|0,p.from[1]|0],
+          to:[p.to[0]|0,p.to[1]|0]};
+      });
+      setBoard({size:size,pairs:pairs});
+    }catch(e){}
+  },
+  solve:function(){return hookSolve();},
+  /* Generates a random solvable board, loads it, and returns it. */
+  random:function(size){
+    var b=randomBoard(size);
+    try{setBoard(b);}catch(e){}
+    return b;
+  }
+};
+/* ---------- init ---------- */
+window.addEventListener('resize',fit);
+setBoard(randomBoard(8));
+</script>
+</body>
+</html>

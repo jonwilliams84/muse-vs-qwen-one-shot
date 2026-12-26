@@ -11,6 +11,8 @@ The driver for a self-driving racing car, on tracks it has never seen.
 | Nemotron 3.5 30B | [driver](nemotron/driver.js) | did not finish | 4 min |  |
 | NemoChonk 95B, Mistral's server | [driver](nemochonk-mistral/driver.js) | **366.08 s** | 36 min |  |
 | NemoChonk 95B, community server | [driver](nemochonk-community/driver.js) | 381.83 s | 14 min |  |
+| Qwen4 35B on Seppia, RTX 3090 | [driver](qwen-3090/driver.js) | 399.71 s | 27 min |  |
+| Qwen4 35B on Seppia, RTX PRO 6000 | [driver](qwen-pro-6000/driver.js) | 402.90 s | 10 min |  |
 
 ## How it is checked
 

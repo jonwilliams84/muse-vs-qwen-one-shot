@@ -1,0 +1,18 @@
+:root { --ink: #0b0e1f; --neon: #ff4fa3; --cyan: #46e6ff; --amber: #ffc247; }
+* { box-sizing: border-box; margin: 0; }
+body { min-height: 100vh; display: grid; place-items: center; background: #05060f; color: #f3f1ff; font-family: "Courier New", monospace; }
+.cabinet { width: 860px; background: var(--ink); border: 3px solid var(--neon); border-radius: 18px; overflow: hidden; box-shadow: 0 0 60px #ff4fa355; }
+.hud { display: flex; justify-content: space-between; align-items: center; padding: 18px 26px; border-bottom: 2px solid #2a2f55; }
+.hud h1 { font-size: 30px; letter-spacing: 6px; color: var(--cyan); text-shadow: 0 0 14px var(--cyan); }
+.stat { width: 120px; display: grid; gap: 4px; }
+.stat:last-child { text-align: right; }
+.stat span { font-size: 13px; color: #9aa0d0; }
+.stat b { font-size: 30px; color: var(--amber); }
+.sky { position: relative; height: 420px; overflow: hidden; background: radial-gradient(circle at 50% 120%, #2b1a55, #0b0e1f 65%); }
+.meteor { position: absolute; width: 64px; height: 64px; border: 0; border-radius: 50%; cursor: pointer; background: radial-gradient(circle at 35% 30%, #ffd9a0, #e0662f 45%, #6b1f1f); box-shadow: 0 0 24px #ff7a3c; }
+.meteor.burst { transform: scale(1.7); opacity: 0; transition: transform .35s, opacity .35s; }
+.controls { position: relative; height: 84px; border-top: 2px solid #2a2f55; }
+.btn { position: absolute; top: 20px; height: 44px; width: 130px; border-radius: 10px; border: 2px solid currentColor; background: #151a38; font: inherit; font-weight: 700; letter-spacing: 1px; cursor: pointer; }
+.btn-pause { left: 26px; color: var(--cyan); }
+.btn-restart { left: 172px; color: var(--neon); }
+#message { position: absolute; right: 26px; top: 33px; color: #9aa0d0; font-size: 15px; }

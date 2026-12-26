@@ -10,6 +10,8 @@ A 60-second film of the Moon landing, drawn live in the browser.
 | Muse Glimmer 30B | [page](muse/index.html) · [first version](muse/first.html) | by eye | 25 min | The first version does not start. |
 | NemoChonk 95B, Mistral's server | [page](nemochonk-mistral/index.html) | by eye | 27 min |  |
 | NemoChonk 95B, community server | [page](nemochonk-community/index.html) | by eye | 13 min |  |
+| Qwen4 35B on Seppia, RTX 3090 | [page](qwen-3090/index.html) | by eye | 22 min |  |
+| Qwen4 35B on Seppia, RTX PRO 6000 | [page](qwen-pro-6000/index.html) | by eye | 63 min |  |
 
 ## How it is checked
 

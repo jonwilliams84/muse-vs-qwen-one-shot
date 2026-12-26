@@ -10,6 +10,8 @@ A wire routing puzzle that can solve itself.
 | Muse Glimmer 30B | [page](muse/index.html) · [first version](muse/first.html) | 16/20 | 39 min |  |
 | NemoChonk 95B, Mistral's server | [page](nemochonk-mistral/index.html) | 17/20 | 22 min |  |
 | NemoChonk 95B, community server | [page](nemochonk-community/index.html) | **20/20** | 14 min |  |
+| Qwen4 35B on Seppia, RTX 3090 | [page](qwen-3090/index.html) | 18/20 | 38 min | Fails the same two boards as the other card. |
+| Qwen4 35B on Seppia, RTX PRO 6000 | [page](qwen-pro-6000/index.html) | 18/20 | 6 min | Fails the same two boards as the other card. |
 
 ## How it is checked
 

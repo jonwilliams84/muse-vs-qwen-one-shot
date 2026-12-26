@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>PULSE·8 — 8-Step Drum Machine &amp; Synth</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🥁</text></svg>">
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  :root{
+    --bg:#07090f; --panel:#0e1320; --line:#1c2740; --text:#dfe7f3; --dim:#6b7a94;
+    --kick:#ff5257; --snare:#38bdf8; --hat:#fbbf24; --bass:#a78bfa; --lead:#34d399;
+    --accent:#f472b6;
+  }
+  body{
+    min-height:100vh;
+    background:
+      radial-gradient(1100px 560px at 82% -10%, rgba(167,139,250,.13), transparent 60%),
+      radial-gradient(900px 520px at 8% 112%, rgba(56,189,248,.10), transparent 60%),
+      var(--bg);
+    color:var(--text);
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+    display:flex;flex-direction:column;align-items:center;
+    padding:26px 16px 40px;
+  }
+  .wrap{width:min(1080px,100%)}
+  header{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:16px}
+  h1{font-size:21px;letter-spacing:.14em;margin-right:auto;text-shadow:0 0 18px rgba(244,114,182,.45);line-height:1.25}
+  h1 .dot{color:var(--accent)}
+  h1 .subtitle{display:block;font-size:9px;font-weight:400;color:var(--dim);letter-spacing:.32em;text-shadow:none}
+  .btn{
+    font:inherit;font-weight:700;letter-spacing:.08em;
+    padding:10px 16px;border-radius:10px;border:1px solid #2a3a5c;
+    background:#141c2e;color:var(--text);cursor:pointer;
+    transition:transform .06s, border-color .12s, box-shadow .12s;
+    user-select:none;
+  }
+  .btn:hover{border-color:#4a5f8f}
+  .btn:active{transform:scale(.96)}
+  .btn.big{padding:12px 20px;font-size:14px}
+  #playBtn{background:#0f2a1e;border-color:#1f7a4d;color:#4ade80;min-width:128px}
+  #playBtn.on{background:#16a34a;border-color:#22c55e;color:#04120b;box-shadow:0 0 20px rgba(34,197,94,.45)}
+  #chaosBtn{background:linear-gradient(135deg,#f472b6,#a78bfa 55%,#38bdf8);border:none;color:#0b0e14;font-weight:800}
+  #chaosBtn:hover{box-shadow:0 0 22px rgba(244,114,182,.5)}
+  @keyframes wiggle{0%,100%{transform:rotate(0)}25%{transform:rotate(-2.5deg) scale(1.05)}75%{transform:rotate(2.5deg) scale(1.05)}}
+  #chaosBtn.wiggle{animation:wiggle .35s ease}
+  .ctl{display:flex;align-items:center;gap:8px;background:var(--panel,#0e1320);background:#0e1320;border:1px solid #1c2740;border-radius:10px;padding:8px 12px}
+  .ctl label,.ctl .lbl{font-size:10px;color:var(--dim);letter-spacing:.14em}
+  .ctl .val{font-size:12px;min-width:38px;text-align:right}
+  input[type=range]{accent-color:var(--accent);width:110px;cursor:pointer}
+  select{font:inherit;font-size:12px;background:#141c2e;color:var(--text);border:1px solid #2a3a5c;border-radius:8px;padding:6px 8px;cursor:pointer}
+  .panel{background:#0e1320;border:1px solid #1c2740;border-radius:14px;padding:14px 16px;user-select:none}
+  .row{display:grid;grid-template-columns:150px 1fr 190px;gap:12px;align-items:center;padding:9px 0;border-bottom:1px dashed #17203a}
+  .row:last-child{border-bottom:none}
+  .head{display:flex;align-items:center;gap:9px}
+  .mute{width:27px;height:27px;border-radius:7px;border:1px solid #2a3a5c;background:#101828;color:var(--dim);font:inherit;font-size:11px;font-weight:700;cursor:pointer;flex:none}
+  .mute.muted{background:#7f1d1d;border-color:#ef4444;color:#fecaca}
+  .tname{font-size:12px;font-weight:700;letter-spacing:.18em;color:var(--c)}
+  .steps{display:grid;grid-template-columns:repeat(8,1fr);gap:7px}
+  .step{
+    position:relative;aspect-ratio:1/1;border-radius:9px;
+    background:#141b2c;border:1px solid #232f4a;
+    color:#31405f;font:inherit;font-size:11px;font-weight:700;
+    cursor:pointer;user-select:none;touch-action:manipulation;
+    transition:background .08s,border-color .08s,box-shadow .08s;
+  }
+  .step:hover{border-color:#3b4c74}
+  .step.on{background:var(--c);border-color:var(--c);color:#0a0e16;box-shadow:0 0 14px -2px var(--c)}
+  .step.playhead{outline:2px solid rgba(255,255,255,.6);outline-offset:2px}
+  .step.accent::after{content:"";position:absolute;inset:-6px;border:2px solid var(--c);border-radius:13px;opacity:.9;pointer-events:none}
+  @keyframes hitflash{0%{transform:scale(1.22);filter:brightness(2.1)}100%{transform:scale(1);filter:brightness(1)}}
+  .step.hit{animation:hitflash .16s ease-out}
+  .knobs{display:flex;flex-direction:column;gap:5px}
+  .knob{display:flex;align-items:center;gap:6px;font-size:9px;color:var(--dim);letter-spacing:.12em}
+  .knob input{width:88px}
+  .knob .val{width:30px;text-align:right;font-size:10px;color:var(--text)}
+  #viz{display:block;width:100%;height:150px;border-radius:12px;background:#080d16;border:1px solid #1c2740;margin-top:16px}
+  #statusbar{display:flex;justify-content:space-between;gap:10px;margin-top:10px;font-size:11px;color:var(--dim);letter-spacing:.14em}
+  footer{margin-top:16px;font-size:11px;color:var(--dim);text-align:center;line-height:2}
+  kbd{background:#141c2e;border:1px solid #2a3a5c;border-bottom-width:2px;border-radius:4px;padding:1px 6px;font-size:10px;color:var(--text)}
+  @media(max-width:840px){
+    .row{grid-template-columns:112px 1fr}
+    .knobs{grid-column:1/-1;flex-direction:row;gap:18px}
+    h1{margin-right:0;width:100%}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1>PULSE<span class="dot">·</span>8
+      <span class="subtitle">8-STEP DRUM MACHINE &amp; SYNTH — EVERY SOUND SYNTHESIZED LIVE</span>
+    </h1>
+    <button id="playBtn" class="btn big" aria-label="Play or stop">▶ PLAY</button>
+    <button id="chaosBtn" class="btn big" aria-label="Chaos randomize">⚡ CHAOS</button>
+    <button id="clearBtn" class="btn" aria-label="Clear pattern">CLEAR</button>
+    <div class="ctl"><span class="lbl">TEMPO</span><input id="bpm" type="range" min="60" max="180" step="1" value="112"><span class="val" id="bpmVal">112</span></div>
+    <div class="ctl"><span class="lbl">SWING</span><input id="swing" type="range" min="0" max="100" step="1" value="0"><span class="val" id="swingVal">0%</span></div>
+    <div class="ctl"><span class="lbl">MASTER</span><input id="vol" type="range" min="0" max="1" step="0.01" value="0.85"><span class="val" id="volVal">85</span></div>
+    <div class="ctl"><span class="lbl">KEY</span>
+      <select id="rootSel" aria-label="Root note"></select>
+      <select id="scaleSel" aria-label="Scale"></select>
+    </div>
+  </header>
+
+  <div class="panel" id="grid"></div>
+
+  <canvas id="viz" aria-label="Real-time waveform visualizer"></canvas>
+
+  <div id="statusbar">
+    <span id="statusL">READY — PRESS PLAY</span>
+    <span id="statusR"></span>
+  </div>
+
+  <footer>
+    <kbd>click</kbd> toggle step &nbsp;·&nbsp; <kbd>shift+click</kbd> accent &nbsp;·&nbsp;
+    <kbd>right-click</kbd> clear synth step &nbsp;·&nbsp; <kbd>space</kbd> play/stop<br>
+    synth steps cycle through the selected scale — kick, snare &amp; hi-hat are pure math: oscillators + generated noise, zero samples.
+  </footer>
+
+</div>
+
+<script>
+(() => {
+'use strict';
+
+/* ============================== data ============================== */
+const NOTE_NAMES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const SCALES = {
+  MAJOR: [0, 2, 4, 5, 7, 9, 11],
+  MINOR: [0, 2, 3, 5, 7, 8, 10],
+  PENTA: [0, 2, 4, 7, 9],
+  BLUES: [0, 3, 5, 6, 7, 10],
+};
+const TRACKS = [
+  { id:'kick',  name:'KICK',   color:'#ff5257', kind:'drum'  },
+  { id:'snare', name:'SNARE',  color:'#38bdf8', kind:'drum'  },
+  { id:'hat',   name:'HI-HAT', color:'#fbbf24', kind:'drum'  },
+  { id:'bass',  name:'BASS',   color:'#a78bfa', kind:'synth', base:110 },  // A2
+  { id:'lead',  name:'LEAD',   color:'#34d399', kind:'synth', base:440 },  // A4
+];
+const STEPS = 8;
+
+const P = {};                                  // per-track params
+TRACKS.forEach(t => P[t.id] = { vol:.8, tune:0, mute:false });
+const pattern = {}, notes = {}, accent = {};  // pattern: bool, notes: -1 off | scale degree
+TRACKS.forEach(t => {
+  pattern[t.id] = Array(STEPS).fill(false);
+  notes[t.id]   = Array(STEPS).fill(-1);
+  accent[t.id]  = Array(STEPS).fill(false);
+});
+
+let bpm = 112, swing = 0, masterVol = .85;
+let rootIdx = 9, scaleName = 'MINOR';         // A minor by default
+
+const stepDur = () => (60 / bpm) / 2;         // eighth notes; 8 steps = one bar
+
+/* ============================== audio ============================== */
+let ctx = null, master, comp, analyser, noiseBuf, delayNode, delaySend;
+const bus = {};
+
+function makeNoise() {
+  const len = ctx.sampleRate;                 // 1 second of white noise, generated math
+  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  return buf;
+}
+
+function ensureAudio() {
+  if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+  ctx = new (window.AudioContext || window.webkitAudioContext)();
+
+  master = ctx.createGain(); master.gain.value = masterVol;
+  comp = ctx.createDynamicsCompressor();
+  comp.threshold.value = -14; comp.knee.value = 20; comp.ratio.value = 5;
+  comp.attack.value = .003; comp.release.value = .2;
+  analyser = ctx.createAnalyser();
+  analyser.fftSize = 2048; analyser.smoothingTimeConstant = .82;
+
+  master.connect(comp); comp.connect(analyser); analyser.connect(ctx.destination);
+
+  TRACKS.forEach(t => {
+    bus[t.id] = ctx.createGain();
+    bus[t.id].gain.value = P[t.id].mute ? 0 : P[t.id].vol;
+    bus[t.id].connect(master);
+  });
+
+  // tempo-synced feedback delay, fed by the lead synth only
+  delayNode = ctx.createDelay(2);
+  delayNode.delayTime.value = stepDur() * 1.5;
+  const fb = ctx.createGain(); fb.gain.value = .32;
+  delaySend = ctx.createGain(); delaySend.gain.value = .5;
+  const wet = ctx.createGain(); wet.gain.value = .35;
+  delaySend.connect(delayNode); delayNode.connect(fb); fb.connect(delayNode);
+  delayNode.connect(wet); wet.connect(master);
+  bus.lead.connect(delaySend);
+
+  noiseBuf = makeNoise();
+}
+
+function syncDelay() {
+  if (delayNode && ctx) delayNode.delayTime.setTargetAtTime(stepDur() * 1.5, ctx.currentTime, .08);
+}
+
+/* one-shot enveloped gain node (attack -> exponential decay) */
+function envGain(t, peak, dur, attack = .002) {
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(.0001, t);
+  g.gain.linearRampToValueAtTime(peak, t + attack);
+  g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+  return g;
+}
+
+/* ---- drum voices: pure math, no samples ---- */
+function vKick(t, vel) {
+  const tune = Math.pow(2, P.kick.tune / 12);
+  const o = ctx.createOscillator(); o.type = 'sine';
+  o.frequency.setValueAtTime(165 * tune, t);
+  o.frequency.exponentialRampToValueAtTime(44 * tune, t + .11);   // pitch drop = thump
+  const g = envGain(t, .95 * vel, .5);
+  o.connect(g); g.connect(bus.kick);
+  o.start(t); o.stop(t + .55);
+  // beater click: tiny highpassed noise burst
+  const n = ctx.createBufferSource(); n.buffer = noiseBuf;
+  const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 3500;
+  const ng = envGain(t, .25 * vel, .03);
+  n.connect(hp); hp.connect(ng); ng.connect(bus.kick);
+  n.start(t, Math.random() * .5); n.stop(t + .05);
+}
+
+function vSnare(t, vel) {
+  const tune = Math.pow(2, P.snare.tune / 12);
+  // noise part
+  const n = ctx.createBufferSource(); n.buffer = noiseBuf;
+  const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1900 * tune; bp.Q.value = .9;
+  const ng = envGain(t, .55 * vel, .2);
+  n.connect(bp); bp.connect(ng); ng.connect(bus.snare);
+  n.start(t, Math.random() * .5); n.stop(t + .25);
+  // tonal body part
+  const o = ctx.createOscillator(); o.type = 'triangle';
+  o.frequency.setValueAtTime(210 * tune, t);
+  o.frequency.exponentialRampToValueAtTime(120 * tune, t + .08);
+  const og = envGain(t, .4 * vel, .09);
+  o.connect(og); og.connect(bus.snare);
+  o.start(t); o.stop(t + .12);
+}
+
+function vHat(t, vel) {
+  const tune = Math.pow(2, P.hat.tune / 12);
+  const n = ctx.createBufferSource(); n.buffer = noiseBuf;
+  const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 7200 * tune;
+  const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 11000 * tune; bp.Q.value = 1.5;
+  const g = envGain(t, .3 * vel, .055);
+  n.connect(hp); hp.connect(bp); bp.connect(g); g.connect(bus.hat);
+  n.start(t, Math.random() * .5); n.stop(t + .09);
+}
+
+/* ============================== synth voices ============================== */
+function synthFreq(track, deg) {
+  const sc = SCALES[scaleName];
+  const semis = sc[deg % sc.length] + P[track.id].tune + rootIdx;
+  return track.base * Math.pow(2, semis / 12);
+}
+
+function vBass(t, vel, deg) {
+  const o = ctx.createOscillator(); o.type = 'sawtooth';
+  o.frequency.value = synthFreq(TRACKS[3], deg);
+  const flt = ctx.createBiquadFilter(); flt.type = 'lowpass'; flt.Q.value = 4;
+  flt.frequency.setValueAtTime(1600, t);
+  flt.frequency.exponentialRampToValueAtTime(160, t + .2);        // filter envelope
+  const g = envGain(t, .5 * vel, .24);
+  o.connect(flt); flt.connect(g); g.connect(bus.bass);
+  o.start(t); o.stop(t + .28);
+}
+
+function vLead(t, vel, deg) {
+  const f = synthFreq(TRACKS[4], deg);
+  const flt = ctx.createBiquadFilter(); flt.type = 'lowpass'; flt.Q.value = 2;
+  flt.frequency.setValueAtTime(4200, t);
+  flt.frequency.exponentialRampToValueAtTime(700, t + .2);
+  const g = envGain(t, .16 * vel, .22);
+  [-8, 8].forEach(c => {                                          // detuned pair = supersaw
+    const o = ctx.createOscillator(); o.type = 'sawtooth';
+    o.frequency.value = f; o.detune.value = c;
+    o.connect(flt); o.start(t); o.stop(t + .26);
+  });
+  flt.connect(g); g.connect(bus.lead);
+}
+
+function trigger(id, step, time, vel) {
+  const t = TRACKS.find(x => x.id === id);
+  if (t.kind === 'drum') {
+    ({ kick: vKick, snare: vSnare, hat: vHat })[id](time, vel);
+  } else {
+    const d = notes[id][step];
+    if (d < 0) return;
+    id === 'bass' ? vBassNote(time, vel, d) : vLead(time, vel, d);
+  }
+}
+function vBassNote(t, vel, deg) { vBass(t, vel, deg); }
+
+/* ============================== sequencer ============================== */
+let playing = false, currentStep = 0, nextTime = 0, timer = null;
+const q = [];                                   // scheduled steps awaiting their audible moment
+
+function scheduleStep(step, time) {
+  TRACKS.forEach(t => {
+    if (P[t.id].mute) return;
+    if (t.kind === 'drum') { if (!pattern[t.id][step]) return; }
+    else if (notes[t.id][step] < 0) return;
+    trigger(t.id, step, time, accent[t.id][step] ? 1.25 : .85);
+  });
+}
+
+function scheduler() {
+  const sd = stepDur();
+  while (nextTime < ctx.currentTime + .18) {   // lookahead scheduling
+    const t = nextTime + (currentStep % 2 ? swing * sd * .5 : 0);  // swing the off-beats
+    scheduleStep(currentStep, t);
+    q.push({ step: currentStep, time: t });
+    nextTime += sd;
+    currentStep = (currentStep + 1) % STEPS;
+  }
+}
+
+function start() {
+  ensureAudio();
+  if (playing) return;
+  playing = true; currentStep = 0; q.length = 0; visStep = -1;
+  nextTime = ctx.currentTime + .08;
+  timer = setInterval(scheduler, 25);
+  playBtn.textContent = '■ STOP'; playBtn.classList.add('on');
+  statusL.textContent = 'PLAYING';
+}
+
+function stop() {
+  playing = false; clearInterval(timer); timer = null; q.length = 0; visStep = -1;
+  document.querySelectorAll('.step.playhead').forEach(el => el.classList.remove('playhead'));
+  playBtn.textContent = '▶ PLAY'; playBtn.classList.remove('on');
+  statusL.textContent = 'READY — PRESS PLAY';
+}
+
+const togglePlay = () => playing ? stop() : start();
+
+/* ============================== UI ============================== */
+const grid = document.getElementById('grid');
+const playBtn = document.getElementById('playBtn');
+const chaosBtn = document.getElementById('chaosBtn');
+const statusL = document.getElementById('statusL');
+const statusR = document.getElementById('statusR');
+const bpmInp = document.getElementById('bpm'), bpmVal = document.getElementById('bpmVal');
+const swingInp = document.getElementById('swing'), swingVal = document.getElementById('swingVal');
+const volInp = document.getElementById('vol'), volVal = document.getElementById('volVal');
+const rootSel = document.getElementById('rootSel'), scaleSel = document.getElementById('scaleSel');
+const cellRefs = {};
+
+function makeSlider(cls, label, min, max, st, val, fmt, oninput) {
+  const lab = document.createElement('label'); lab.className = cls;
+  const span = document.createElement('span'); span.textContent = label;
+  const inp = document.createElement('input');
+  inp.type = 'range'; inp.min = min; inp.max = max; inp.step = st; inp.value = val;
+  const out = document.createElement('span'); out.className = 'val';
+  out.textContent = fmt ? fmt(val) : val;
+  inp.addEventListener('input', () => {
+    const v = +inp.value;
+    out.textContent = fmt ? fmt(v) : v;
+    oninput(v);
+  });
+  lab.append(span, inp, out);
+  return lab;
+}
+
+function noteLabel(id, s) {
+  const sc = SCALES[scaleName];
+  const semi = (rootIdx + sc[notes[id][s] % sc.length]) % 12;
+  return NOTE_NAMES[semi];
+}
+
+function renderCell(id, s) {
+  const t = TRACKS.find(x => x.id === id);
+  const el = cellRefs[id][s];
+  const on = t.kind === 'drum' ? pattern[id][s] : notes[id][s] >= 0;
+  el.classList.toggle('on', on);
+  el.classList.toggle('accent', on && accent[id][s]);
+  el.textContent = t.kind === 'synth' ? (on ? noteLabel(id, s) : '·') : '';
+  el.title = t.name + ' step ' + (s + 1) + (on ? (t.kind === 'synth' ? ' — ' + noteLabel(id, s) : '') : ' (off)');
+}
+const renderAll = () => TRACKS.forEach(t => { for (let s = 0; s < STEPS; s++) renderCell(t.id, s); });
+
+TRACKS.forEach(t => {
+  cellRefs[t.id] = [];
+  const row = document.createElement('div'); row.className = 'row'; row.style.setProperty('--c', t.color);
+
+  const head = document.createElement('div'); head.className = 'head';
+  const mute = document.createElement('button'); mute.className = 'mute'; mute.textContent = 'M'; mute.title = 'Mute ' + t.name;
+  mute.addEventListener('click', () => {
+    P[t.id].mute = !P[t.id].mute;
+    mute.classList.toggle('muted', P[t.id].mute);
+    if (bus[t.id]) bus[t.id].gain.value = P[t.id].mute ? 0 : P[t.id].vol;
+  });
+  const name = document.createElement('span'); name.className = 'tname'; name.textContent = t.name;
+  head.append(mute, name);
+
+  const steps = document.createElement('div'); steps.className = 'steps';
+  for (let s = 0; s < STEPS; s++) {
+    const b = document.createElement('button');
+    b.className = 'step' + (t.kind === 'synth' ? ' synth' : '');
+    b.addEventListener('click', e => onStepClick(t.id, s, e));
+    b.addEventListener('contextmenu', e => {
+      e.preventDefault();
+      if (t.kind === 'synth') { notes[t.id][s] = -1; accent[t.id][s] = false; renderCell(t.id, s); }
+    });
+    steps.appendChild(b);
+    cellRefs[t.id].push(b);
+  }
+
+  const knobs = document.createElement('div'); knobs.className = 'knobs';
+  knobs.appendChild(makeSlider('knob', 'VOL', 0, 1, .01, P[t.id].vol, v => Math.round(v * 100), v => {
+    P[t.id].vol = v;
+    if (bus[t.id] && !P[t.id].mute) bus[t.id].gain.value = v;
+  }));
+  knobs.appendChild(makeSlider('knob', 'TUNE', -12, 12, 1, P[t.id].tune, v => (v > 0 ? '+' : '') + v, v => {
+    P[t.id].tune = v;
+  }));
+
+  row.append(head, steps, knobs);
+  grid.appendChild(row);
+});
+
+function onStepClick(id, s, e) {
+  const t = TRACKS.find(x => x.id === id);
+  ensureAudio();
+  if (e.shiftKey) { accent[id][s] = !accent[id][s]; renderCell(id, s); return; }
+  if (t.kind === 'drum') {
+    pattern[id][s] = !pattern[id][s];
+  } else {
+    const len = SCALES[scaleName].length;
+    notes[id][s] = notes[id][s] < 0 ? 0 : (notes[id][s] + 1) % len;
+    if (notes[id][s] < 0) accent[id][s] = false;
+  }
+  renderCell(id, s);
+  // instant audible feedback
+  const active = t.kind === 'drum' ? pattern[id][s] : notes[id][s] >= 0;
+  if (active && ctx && !P[id].mute) trigger(id, s, ctx.currentTime, .85);
+}
+
+/* global controls */
+playBtn.addEventListener('click', togglePlay);
+
+bpmInp.addEventListener('input', () => {
+  bpm = +bpmInp.value; bpmVal.textContent = bpm;
+  syncDelay(); updateStatusR();
+});
+swingInp.addEventListener('input', () => {
+  swing = +swingInp.value / 100; swingVal.textContent = swingInp.value + '%';
+});
+volInp.addEventListener('input', () => {
+  masterVol = +volInp.value;
+  volVal.textContent = Math.round(masterVol * 100);
+  if (master) master.gain.setTargetAtTime(masterVol, ctx.currentTime, .02);
+});
+
+NOTE_NAMES.forEach((n, i) => {
+  const o = document.createElement('option'); o.value = i; o.textContent = n;
+  if (i === rootIdx) o.selected = true;
+  rootSel.appendChild(o);
+});
+Object.keys(SCALES).forEach(k => {
+  const o = document.createElement('option'); o.value = k; o.textContent = k;
+  if (k === scaleName) o.selected = true;
+  scaleSel.appendChild(o);
+});
+rootSel.addEventListener('change', () => { rootIdx = +rootSel.value; renderAll(); updateStatusR(); });
+scaleSel.addEventListener('change', () => { scaleName = scaleSel.value; renderAll(); updateStatusR(); });
+
+function updateStatusR() {
+  statusR.textContent = NOTE_NAMES[rootIdx] + ' ' + scaleName + ' · ' + bpm + ' BPM';
+}
+
+/* chaos randomize */
+document.getElementById('clearBtn').addEventListener('click', () => {
+  TRACKS.forEach(t => {
+    pattern[t.id].fill(false); notes[t.id].fill(-1); accent[t.id].fill(false);
+  });
+  renderAll();
+});
+
+chaosBtn.addEventListener('click', () => {
+  bpm = 84 + Math.floor(Math.random() * 94);            // 84..177
+  bpmInp.value = bpm; bpmVal.textContent = bpm; syncDelay();
+  const sw = Math.floor(Math.random() * 61);            // 0..60%
+  swingInp.value = sw; swingVal.textContent = sw + '%'; swing = sw / 100;
+  if (Math.random() < .4) {
+    const keys = Object.keys(SCALES);
+    scaleName = keys[Math.floor(Math.random() * keys.length)];
+    scaleSel.value = scaleName;
+  }
+  const w = {
+    kick:  [.95, .18, .30, .50, .85, .20, .40, .55],
+    snare: [.08, .14, .88, .10, .14, .20, .88, .16],
+    hat:   [.72, .55, .72, .62, .72, .60, .78, .66],
+  };
+  ['kick', 'snare', 'hat'].forEach(id => {
+    for (let s = 0; s < STEPS; s++) {
+      pattern[id][s] = Math.random() < w[id][s];
+      accent[id][s] = Math.random() < .12;
+    }
+  });
+  const len = SCALES[scaleName].length;
+  for (let s = 0; s < STEPS; s++) {
+    notes.bass[s] = Math.random() < .55 ? Math.floor(Math.random() * len) : -1;
+    notes.lead[s] = Math.random() < .42 ? Math.floor(Math.random() * len) : -1;
+    accent.bass[s] = Math.random() < .10;
+    accent.lead[s] = Math.random() < .15;
+  }
+  renderAll(); updateStatusR();
+  chaosBtn.classList.remove('wiggle'); void chaosBtn.offsetWidth; chaosBtn.classList.add('wiggle');
+});
+
+window.addEventListener('keydown', e => {
+  if (e.code !== 'Space' || e.repeat) return;
+  if (['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(e.target.tagName)) return;
+  e.preventDefault(); togglePlay();
+});
+
+/* ============================== visualizer ============================== */
+const canvas = document.getElementById('viz');
+const g2 = canvas.getContext('2d');
+let td = null, fd = null, visStep = -1;
+
+function flash(el) { el.classList.remove('hit'); void el.offsetWidth; el.classList.add('hit'); }
+
+function setPlayhead(step) {
+  if (step === visStep) return;
+  visStep = step;
+  document.querySelectorAll('.step.playhead').forEach(el => el.classList.remove('playhead'));
+  TRACKS.forEach(t => {
+    const el = cellRefs[t.id][step];
+    el.classList.add('playhead');
+    const active = t.kind === 'drum' ? pattern[t.id][step] : notes[t.id][step] >= 0;
+    if (active && !P[t.id].mute) flash(el);
+  });
+  if (playing) statusL.textContent = 'PLAYING · STEP ' + (step + 1) + '/' + STEPS;
+}
+
+function drawViz() {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+  }
+  const W = canvas.width, H = canvas.height;
+  g2.fillStyle = '#080d16'; g2.fillRect(0, 0, W, H);
+
+  if (analyser && playing) {
+    if (!td) td = new Uint8Array(analyser.frequencyBinCount);
+    if (!fd) fd = new Uint8Array(analyser.fftSize);
+    analyser.getByteTimeDomainData(fd);
+    analyser.getByteFrequencyData(td);
+
+    // faint spectrum bars behind the wave
+    const bars = 56, bw = W / bars;
+    g2.fillStyle = 'rgba(56,189,248,.10)';
+    for (let i = 0; i < bars; i++) {
+      const v = td[Math.floor(i * td.length * .6 / bars)] / 255;
+      const bh = v * H * .5;
+      g2.fillRect(i * bw + 1, H - bh, bw - 2, bh);
+    }
+
+    // glowing waveform
+    const grad = g2.createLinearGradient(0, 0, W, 0);
+    grad.addColorStop(0, '#f472b6'); grad.addColorStop(.5, '#38bdf8'); grad.addColorStop(1, '#34d399');
+    g2.strokeStyle = grad;
+    g2.lineWidth = 2.2 * dpr;
+    g2.shadowColor = 'rgba(244,114,182,.75)'; g2.shadowBlur = 12 * dpr;
+    g2.beginPath();
+    const n = fd.length;
+    for (let i = 0; i < n; i++) {
+      const x = i / (n - 1) * W;
+      const y = H / 2 + (fd[i] - 128) / 128 * H * .42;
+      i ? g2.lineTo(x, y) : g2.moveTo(x, y);
+    }
+    g2.stroke();
+    g2.shadowBlur = 0;
+  } else {
+    // idle: gentle animated sine
+    const t = performance.now() / 1000;
+    g2.strokeStyle = 'rgba(107,122,148,.55)';
+    g2.lineWidth = 2 * dpr;
+    g2.beginPath();
+    for (let x = 0; x <= W; x += 4) {
+      const y = H / 2 + Math.sin(x * .018 / dpr + t * 2.2) * Math.sin(t * .7) * H * .09;
+      x ? g2.lineTo(x, y) : g2.moveTo(x, y);
+    }
+    g2.stroke();
+  }
+}
+
+function frame() {
+  requestAnimationFrame(frame);
+  if (ctx && playing) {
+    const now = ctx.currentTime;
+    while (q.length && q[0].time <= now) setPlayhead(q.shift().step);
+  }
+  drawViz();
+}
+
+/* ============================== init ============================== */
+// starter groove so it isn't empty on load
+pattern.kick  = [1,0,0,0,1,0,0,0];
+pattern.snare = [0,0,1,0,0,0,1,0];
+pattern.hat   = [1,1,1,1,1,1,1,1];
+accent.hat    = [0,1,0,1,0,1,0,1];
+notes.bass    = [0,0,-1,0,-1,-1,3,-1];
+updateStatusR();
+renderAll();
+requestAnimationFrame(frame);
+
+})();
+</script>
+</body>
+</html>

@@ -11,6 +11,8 @@ A real-time black hole you can fly around, with a probe to drop in.
 | Nemotron 3.5 30B | [page](nemotron/index.html) | 3/27 | 8 min | The page is black. |
 | NemoChonk 95B, Mistral's server | [page](nemochonk-mistral/index.html) | **27/27** | 75 min |  |
 | NemoChonk 95B, community server | [page](nemochonk-community/index.html) | 26/27 | 39 min |  |
+| Qwen4 35B on Seppia, RTX 3090 | [page](qwen-3090/index.html) | 25/27 | 75 min |  |
+| Qwen4 35B on Seppia, RTX PRO 6000 | [page](qwen-pro-6000/index.html) | 24/27 | 28 min |  |
 
 ## How it is checked
 

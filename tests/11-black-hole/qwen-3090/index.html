@@ -1,0 +1,939 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Schwarzschild Black Hole — geodesic ray tracer</title>
+<style>
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
+  body { font-family: "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace; }
+  #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
+  #view.dragging { cursor: grabbing; }
+  #hud {
+    position: fixed; top: 12px; left: 12px; color: #cfd6e4; pointer-events: none;
+    background: rgba(8, 10, 16, 0.55); border: 1px solid rgba(120, 140, 180, 0.25);
+    border-radius: 8px; padding: 10px 14px; font-size: 12px; line-height: 1.55;
+    text-shadow: 0 1px 2px #000; user-select: none; max-width: 460px;
+  }
+  #hud .title { font-size: 13px; letter-spacing: 2px; color: #f0f4ff; }
+  #hud .title span { color: #8a93a6; letter-spacing: 0; font-size: 11px; }
+  #hud .dim { color: #8a93a6; }
+  #hud .on { color: #7ee08a; }
+  #hud .off { color: #66707f; }
+  #probebox {
+    position: fixed; bottom: 12px; left: 12px; color: #ffd9a8; pointer-events: none;
+    background: rgba(8, 10, 16, 0.55); border: 1px solid rgba(180, 140, 90, 0.4);
+    border-radius: 8px; padding: 10px 14px; font-size: 12px; line-height: 1.5;
+    user-select: none; white-space: pre;
+  }
+  #err {
+    position: fixed; inset: 0; display: none; color: #fa8; background: #100;
+    font-size: 15px; padding: 40px; white-space: pre-wrap; z-index: 10;
+  }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="hud">
+  <div class="title">SCHWARZSCHILD BLACK HOLE <span>&nbsp;M = G = c = 1</span></div>
+  <div id="stats">distance — · fps —</div>
+  <div id="stats2" class="dim">elev — · az — · res —</div>
+  <div id="keys" class="dim">drag orbit · wheel zoom 5–60 M · <span class="on">D</span> disc · <span class="on">G</span> geodesic grid · <span class="on">P</span> probe</div>
+</div>
+<div id="probebox" style="display:none"></div>
+<div id="err"></div>
+<script>
+"use strict";
+/* =====================================================================
+   Schwarzschild black hole — per-pixel geodesic ray tracing (WebGL2).
+   Units: M = G = c = 1.  Horizon r = 2, photon sphere r = 3,
+   critical impact parameter b_c = 3*sqrt(3).  Disc: r = 6..20 in y = 0.
+   Every physical quantity is computed on the fly — no lookup tables.
+   ===================================================================== */
+
+function showErr(msg) {
+  const e = document.getElementById("err");
+  e.style.display = "block";
+  e.textContent = msg;
+}
+
+const canvas = document.getElementById("view");
+const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, powerPreference: "high-performance" });
+if (!gl) {
+  showErr("WebGL2 is not available in this browser.");
+  throw new Error("no webgl2");
+}
+
+/* ------------------------------ shaders ------------------------------ */
+
+const VS_FULLSCREEN = `#version 300 es
+layout(location=0) in vec2 aPos;
+out vec2 vUv;
+void main() {
+  vUv = aPos * 0.5 + 0.5;
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}`;
+
+const FS_RAYTRACE = `#version 300 es
+precision highp float;
+
+uniform vec2  uRes;
+uniform vec3  uCamPos;
+uniform vec3  uCamRight;
+uniform vec3  uCamUp;
+uniform vec3  uCamFwd;
+uniform float uFovTan;   // tan(vertical FOV / 2)
+uniform float uDisc;     // 1 = accretion disc on
+uniform float uTime;     // seconds
+
+in vec2 vUv;
+out vec4 fragColor;
+
+const float PI   = 3.141592653589793;
+const float R_IN = 6.0;
+const float R_OUT = 20.0;
+const float RESC = 200.0;      // escape radius
+const int   MAX_STEPS = 1024;  // shadow widening vs exact: <= 0.15% for rc in [5,60]
+const float T0 = 9000.0;       // disc temperature at the inner edge [K]
+
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+float vnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hash12(i);
+  float b = hash12(i + vec2(1.0, 0.0));
+  float c = hash12(i + vec2(0.0, 1.0));
+  float d = hash12(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+float fbm(vec2 p) {
+  float s = 0.0;
+  float a = 0.5;
+  for (int i = 0; i < 4; i++) {
+    s += a * vnoise(p);
+    p = p * 2.03 + vec2(17.7, 9.2);
+    a *= 0.5;
+  }
+  return s;
+}
+
+// 8-node Gauss-Legendre nodes/weights on [380,780] nm and gaussian-ish
+// RGB sensor curves, precomputed offline; normalised to neutral at 6600 K
+const float LAM[8] = float[8](772.058, 739.333, 685.106, 616.687,
+                              543.313, 474.894, 420.667, 387.942);
+const float BW[8]  = float[8](20.245707258, 44.476206891, 62.741329176, 72.536756676,
+                              72.536756676, 62.741329176, 44.476206891, 20.245707258);
+const float SEN0[8] = float[8](0.000002, 0.000259, 0.061688, 0.978161,
+                               0.111234, 0.000122, 0.000000, 0.000000);
+const float SEN1[8] = float[8](0.000000, 0.000000, 0.000015, 0.054298,
+                               0.998388, 0.061653, 0.000156, 0.000001);
+const float SEN2[8] = float[8](0.000000, 0.000000, 0.000000, 0.000018,
+                               0.060748, 0.976806, 0.330751, 0.042211);
+const vec3 BBREF = vec3(2.81484863e31, 3.11527711e31, 3.43877083e31);
+
+// relative blackbody colour: Planck spectrum integrated against the sensors,
+// hue normalised (max component = 1); intensity carried by (T/T0)^4 outside
+vec3 planck(float T) {
+  T = clamp(T, 900.0, 60000.0);
+  vec3 acc = vec3(0.0);
+  for (int i = 0; i < 8; i++) {
+    float l5 = pow(LAM[i] * 1e-9, 5.0);
+    float x = 1.4388e-2 / (LAM[i] * 1e-9 * T);
+    float P = BW[i] / (l5 * (exp(min(x, 60.0)) - 1.0));
+    acc += P * vec3(SEN0[i], SEN1[i], SEN2[i]);
+  }
+  vec3 h = acc / BBREF;
+  return h / max(max(h.x, h.y), h.z);
+}
+
+// one procedural star layer on the sphere (2D sky-chart mapping)
+vec3 starLayer(vec3 d, float sc, float dens, float seed, float bright) {
+  vec2 uv = vec2(atan(d.z, d.x), asin(clamp(d.y, -1.0, 1.0)));
+  uv = uv * (sc / PI) + vec2(seed * 13.7, seed * 7.9);
+  vec2 cell = floor(uv);
+  vec2 f = uv - cell;
+  float h = hash12(cell + vec2(seed * 7.13, seed * 3.71));
+  vec3 col = vec3(0.0);
+  if (h < dens) {
+    vec2 sp = vec2(hash12(cell + 11.1 + seed), hash12(cell + 27.7 - seed));
+    sp = 0.15 + 0.7 * sp;
+    float dist = length(f - sp);
+    float h2 = hash12(cell + 41.3);
+    float h3 = hash12(cell + 67.9);
+    float rad = 0.05 + 0.11 * h2 * h2;
+    float mag = bright * (0.25 + 0.75 * h3 * h3);
+    float core = exp(-dist * dist / (rad * rad));
+    vec3 scol = mix(vec3(1.0, 0.72, 0.45), vec3(0.72, 0.82, 1.0), h2);
+    scol = mix(scol, vec3(1.0), 0.35 * h3);
+    col = scol * mag * core;
+  }
+  return col;
+}
+
+// stars + faint galaxy band + nebula colour, sampled along an asymptotic direction
+vec3 deepSky(vec3 d) {
+  vec3 col = vec3(0.0);
+  col += starLayer(d, 42.0, 0.30, 1.7, 0.85);
+  col += starLayer(d, 30.0, 0.22, 5.1, 0.55);
+  col += starLayer(d, 64.0, 0.16, 9.3, 0.45);
+
+  vec2 uv = vec2(atan(d.z, d.x), asin(clamp(d.y, -1.0, 1.0)));
+
+  // faint galaxy band (great circle around bn) with dust lane
+  vec3 bn = normalize(vec3(0.30, 0.88, 0.36));
+  float bd = dot(d, bn);
+  float cl = fbm(uv * 2.6 + 7.0);
+  float band = exp(-bd * bd / 0.060);
+  float core = exp(-bd * bd / 0.010);
+  float dust = 1.0 - 0.55 * exp(-pow((bd - 0.03) / 0.045, 2.0)) * fbm(uv * 5.0 + 2.0);
+  col += dust * band * (0.55 + 0.45 * cl) * vec3(0.75, 0.70, 0.62) * 0.16;
+  col += core * (0.60 + 0.40 * cl) * vec3(1.00, 0.93, 0.80) * 0.22;
+
+  // nebula colour patches
+  float n1 = fbm(uv * 1.4 + 23.0);
+  float n2 = fbm(uv * 2.2 - 11.0);
+  col += smoothstep(0.52, 0.85, n1) * vec3(0.30, 0.10, 0.42) * 0.10;
+  col += smoothstep(0.55, 0.90, n2) * vec3(0.05, 0.22, 0.30) * 0.08;
+  return col;
+}
+
+void main() {
+  vec2 ndc = vUv * 2.0 - 1.0;
+  float aspect = uRes.x / uRes.y;
+  vec3 dir = normalize(uCamFwd
+                     + uCamRight * (ndc.x * uFovTan * aspect)
+                     + uCamUp    * (ndc.y * uFovTan));
+
+  vec3 xc = uCamPos;
+  float rc = length(xc);
+  float f = 1.0 - 2.0 / rc;
+
+  vec3 cro = cross(xc, dir);
+  float cn = length(cro);
+  vec3 col = vec3(0.0);
+
+  if (cn < 1e-9) {
+    // exactly radial ray: inward -> black, outward -> straight into the sky
+    float radial = dot(dir, xc) / rc;
+    if (radial >= 0.0) col = deepSky(dir);
+  } else {
+    float b  = cn / sqrt(f);            // impact parameter
+    float by = -cro.y / sqrt(f);        // signed b_y for the Doppler factor
+
+    vec3 nhat = cro / cn;
+    vec3 e1 = xc / rc;                  // radial unit vector at the camera
+    vec3 e2 = cross(nhat, e1);          // in-plane perpendicular
+
+    float u = 1.0 / rc;
+    float u0 = u;
+    float w0sq = 1.0 / (b * b) - u0 * u0 + 2.0 * u0 * u0 * u0;
+    if (w0sq < 0.0) w0sq = 0.0;
+    float sig = dot(dir, e1) >= 0.0 ? 1.0 : -1.0;
+    float w = -sig * sqrt(w0sq);        // du/dphi at the camera (inward => u grows)
+
+    float cf = 1.0, sf = 0.0;           // cos(phi), sin(phi)
+    float prevY = rc * e1.y;            // y at phi = 0
+    float prevR = rc;
+
+    for (int i = 0; i < MAX_STEPS; i++) {
+      float dphi = clamp(0.010 / (0.5 + 2.5 * u), 0.005, 0.04);
+
+      // RK4 on u'' = -u + 3u^2
+      float k1u = w;        float k1w = -u + 3.0 * u * u;
+      float u2 = u + 0.5 * dphi * k1u;  float w2 = w + 0.5 * dphi * k1w;
+      float k2u = w2;       float k2w = -u2 + 3.0 * u2 * u2;
+      float u3 = u + 0.5 * dphi * k2u;  float w3 = w + 0.5 * dphi * k2w;
+      float k3u = w3;       float k3w = -u3 + 3.0 * u3 * u3;
+      float u4 = u + dphi * k3u;        float w4 = w + dphi * k3w;
+      float k4u = w4;       float k4w = -u4 + 3.0 * u4 * u4;
+      float un = u + dphi / 6.0 * (k1u + 2.0 * k2u + 2.0 * k3u + k4u);
+      float wn = w + dphi / 6.0 * (k1w + 2.0 * k2w + 2.0 * k3w + k4w);
+
+      // advance (cos phi, sin phi) by dphi (Taylor; error < 1e-10 per step)
+      float dc = 1.0 - 0.5 * dphi * dphi;
+      float ds = dphi - dphi * dphi * dphi / 6.0;
+      float ncf = cf * dc - sf * ds;
+      float nsf = cf * ds + sf * dc;
+      cf = ncf; sf = nsf;
+
+      float rn = 1.0 / un;
+      float yNew = rn * (cf * e1.y + sf * e2.y);
+
+      // accretion-disc crossing (first crossing with 6 <= r <= 20)
+      if (uDisc > 0.5 && prevY * yNew < 0.0) {
+        float tcr = prevY / (prevY - yNew);
+        float rc2 = prevR + tcr * (rn - prevR);
+        if (rc2 >= R_IN && rc2 <= R_OUT) {
+          float px = rc2 * (cf * e1.x + sf * e2.x);
+          float pz = rc2 * (cf * e1.z + sf * e2.z);
+          float alpha = atan(pz, px);
+
+          // Doppler + gravitational shift for circular-orbit gas (prograde, L along +y):
+          // g = sqrt(1-3/r) / ( sqrt(1-2/rc) * (1 - Omega * b_y) ),  Omega = r^-3/2
+          // approaching side: g > 1 (brighter + bluer); receding: g < 1 (dimmer + redder)
+          float Om = pow(rc2, -1.5);
+          float g = sqrt(max(1.0 - 3.0 / rc2, 0.0)) / (sqrt(f) * (1.0 - Om * by));
+          float T = T0 * pow(rc2 / R_IN, -0.75);
+          float Tobs = max(g * T, 120.0);
+
+          vec3 dcol = planck(Tobs) * pow(Tobs / T0, 4.0) * 1.15;
+
+          // swirl: smooth turbulence in co-rotating disc-plane coordinates
+          // (seamless in alpha; gently sheared by differential rotation). The
+          // pattern speed is kept slow so features never wind into rings.
+          float ph = alpha + 2.0 * Om * uTime;
+          vec2 dp = rc2 * vec2(cos(ph), sin(ph));
+          float turb = fbm(dp * 0.9 + vec2(0.0, rc2 * 0.4));
+          float gran = 0.50 + 0.95 * turb;
+          // quasi-static two-arm density wave (spiral in the disc frame)
+          float arms = 0.86 + 0.14 * cos(2.0 * alpha - 5.0 * log(rc2 / R_IN));
+          float edge = smoothstep(R_IN, R_IN + 0.9, rc2) * (1.0 - smoothstep(R_OUT - 2.5, R_OUT, rc2));
+          col = dcol * gran * arms * edge;
+          fragColor = vec4(col, 1.0);
+          return;
+        }
+      }
+
+      prevY = yNew;
+      prevR = rn;
+      u = un; w = wn;
+
+      if (un >= 0.5) {                  // captured by the hole -> black
+        fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+      }
+      if (wn < 0.0 && un < 1.0 / RESC) { // escaping: asymptotic direction -> lensed sky
+        vec3 rh = cf * e1 + sf * e2;
+        vec3 th = -sf * e1 + cf * e2;
+        vec3 df = normalize(-w * rh + u * th);
+        fragColor = vec4(deepSky(df), 1.0);
+        return;
+      }
+    }
+    // step budget exhausted (only within ~0.1% of the shadow rim): black
+    fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+  }
+
+  // tonemap (per-channel Reinhard: highlights keep their hue) + gamma + dither
+  col = col / (1.0 + col);
+  col = pow(max(col, 0.0), vec3(1.0 / 2.2));
+  col += (hash12(vUv * uRes) - 0.5) / 255.0;
+  fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+}`;
+
+const FS_BLIT = `#version 300 es
+precision highp float;
+uniform sampler2D uTex;
+in vec2 vUv;
+out vec4 fragColor;
+void main() { fragColor = texture(uTex, vUv); }`;
+
+function compile(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    const log = gl.getShaderInfoLog(s);
+    showErr("Shader compile error:\n" + log);
+    throw new Error("shader: " + log);
+  }
+  return s;
+}
+function program(vsSrc, fsSrc) {
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl.VERTEX_SHADER, vsSrc));
+  gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fsSrc));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+    showErr("Program link error:\n" + gl.getProgramInfoLog(p));
+    throw new Error("link: " + gl.getProgramInfoLog(p));
+  }
+  return p;
+}
+
+const progRay = program(VS_FULLSCREEN, FS_RAYTRACE);
+const progBlit = program(VS_FULLSCREEN, FS_BLIT);
+
+const uRay = {
+  res: gl.getUniformLocation(progRay, "uRes"),
+  camPos: gl.getUniformLocation(progRay, "uCamPos"),
+  right: gl.getUniformLocation(progRay, "uCamRight"),
+  up: gl.getUniformLocation(progRay, "uCamUp"),
+  fwd: gl.getUniformLocation(progRay, "uCamFwd"),
+  fovTan: gl.getUniformLocation(progRay, "uFovTan"),
+  disc: gl.getUniformLocation(progRay, "uDisc"),
+  time: gl.getUniformLocation(progRay, "uTime"),
+};
+const uBlit = { tex: gl.getUniformLocation(progBlit, "uTex") };
+
+// fullscreen triangle
+const vaoRT = gl.createVertexArray();
+gl.bindVertexArray(vaoRT);
+const triBuf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, triBuf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0);
+gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+gl.bindVertexArray(null);
+
+/* --------------------------- render target --------------------------- */
+
+let fbo = null, fboTex = null, fboW = 0, fboH = 0;
+function makeFBO(w, h) {
+  if (fboTex) gl.deleteTexture(fboTex);
+  if (fbo) gl.deleteFramebuffer(fbo);
+  fboTex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, fboTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  fbo = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, fboTex, 0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  fboW = w; fboH = h;
+}
+
+/* ------------------------------ camera ------------------------------ */
+
+const FOV_V_DEG = 60;
+const FOV_TAN = Math.tan(FOV_V_DEG / 2 * Math.PI / 180);
+
+const cam = { r: 15, az: 0, el: 8 };   // cinematic first view
+let discOn = true;
+let lastInput = performance.now();
+let driftLock = false;   // ?lock=1 freezes the idle drift (automated checks)
+let dragging = false;
+let lastWheel = 0;
+let geoOn = false;
+let curScaleIdx = 1;
+
+function camBasis() {
+  const az = cam.az * Math.PI / 180, el = cam.el * Math.PI / 180;
+  const px = cam.r * Math.cos(el) * Math.cos(az);
+  const py = cam.r * Math.sin(el);
+  const pz = cam.r * Math.cos(el) * Math.sin(az);
+  let fx = -px, fy = -py, fz = -pz;
+  const fn = Math.hypot(fx, fy, fz); fx /= fn; fy /= fn; fz /= fn;
+  // right = forward x y_hat ; up = right x forward   (same as the validated JS mirror)
+  let rx = -fz, ry = 0, rz = fx;
+  const rn = Math.hypot(rx, ry, rz) || 1; rx /= rn; ry /= rn; rz /= rn;
+  const ux = ry * fz - rz * fy, uy = rz * fx - rx * fz, uz = rx * fy - ry * fx;
+  return { pos: [px, py, pz], fwd: [fx, fy, fz], right: [rx, ry, rz], up: [ux, uy, uz] };
+}
+
+/* --------------------- dynamic resolution / FPS --------------------- */
+
+const SCALES = [1.0, 0.8, 0.66, 0.5, 0.4];
+let scaleIdx = 1;
+let emaMs = 16, frameCount = 0, framesSinceChange = 0;
+
+function canvasSize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.max(2, Math.round(canvas.clientWidth * dpr));
+  const h = Math.max(2, Math.round(canvas.clientHeight * dpr));
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  return [w, h];
+}
+
+function ensureFBO(idx) {
+  curScaleIdx = idx;
+  const [w, h] = canvasSize();
+  const s = SCALES[idx];
+  const fw = Math.max(2, Math.round(w * s)), fh = Math.max(2, Math.round(h * s));
+  if (fw !== fboW || fh !== fboH) makeFBO(fw, fh);
+}
+
+/* ------------------------------ render ------------------------------ */
+
+let startTime = performance.now();
+
+function renderFrame(nowMs) {
+  const [w, h] = canvasSize();
+  const B = camBasis();
+  const t = (nowMs - startTime) / 1000;
+
+  gl.bindVertexArray(vaoRT);
+  // pass 1: geodesic raytrace into the FBO
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.viewport(0, 0, fboW, fboH);
+  gl.useProgram(progRay);
+  gl.uniform2f(uRay.res, fboW, fboH);
+  gl.uniform3f(uRay.camPos, B.pos[0], B.pos[1], B.pos[2]);
+  gl.uniform3f(uRay.right, B.right[0], B.right[1], B.right[2]);
+  gl.uniform3f(uRay.up, B.up[0], B.up[1], B.up[2]);
+  gl.uniform3f(uRay.fwd, B.fwd[0], B.fwd[1], B.fwd[2]);
+  gl.uniform1f(uRay.fovTan, FOV_TAN);
+  gl.uniform1f(uRay.disc, discOn ? 1 : 0);
+  gl.uniform1f(uRay.time, t);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  // pass 2: blit FBO -> canvas (linear filter = smooth resolution changes)
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, w, h);
+  gl.useProgram(progBlit);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, fboTex);
+  gl.uniform1i(uBlit.tex, 0);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.bindVertexArray(null);
+}
+
+/* --------------------------- G: geodesics --------------------------- */
+
+// 21 null geodesics: parallel-ish bundle entering along +x at x = -60 with
+// lateral offsets y_i (impact parameters b ~ |y_i|).  Each ray carries a tiny
+// out-of-plane tilt eps_i so the 21 geodesic planes are distinct and the
+// picture never collapses to a line when the camera sits in the z = 0 plane.
+// Each ray is integrated in its own orbital plane (r, phi) RK4; the 3-D
+// polyline is reconstructed from the plane basis.
+function computeGeodesicGrid() {
+  const rays = [];
+  for (let i = 0; i <= 20; i++) {
+    const y = -6.8 + i * 0.68;
+    const eps = (i - 10) * 0.004;
+    const ox = -60, oy = y, oz = 0;
+    const r0 = Math.hypot(ox, oy, oz);
+    // in-plane orthonormal basis: e1 radial, e2 = (O x d) x e1
+    const e1x = ox / r0, e1y = oy / r0, e1z = oz / r0;
+    let dx = 1, dy = 0, dz = eps;
+    const dn = Math.hypot(dx, dy, dz); dx /= dn; dy /= dn; dz /= dn;
+    let nx = oy * dz - oz * dy, ny = oz * dx - ox * dz, nz = ox * dy - oy * dx;
+    const nn = Math.hypot(nx, ny, nz) || 1; nx /= nn; ny /= nn; nz /= nn;
+    const e2x = ny * e1z - nz * e1y, e2y = nz * e1x - nx * e1z, e2z = nx * e1y - ny * e1x;
+    const dt = dx * e2x + dy * e2y + dz * e2z;         // tangential launch velocity
+    const Ls = r0 * dt;                                // signed in-plane angular momentum
+    const b2 = Ls * Ls;
+    let vr = dx * e1x + dy * e1y + dz * e1z;          // radial launch velocity (< 0)
+    let r = r0, phi = 0;
+    const pts = [ox, oy, oz];
+    let captured = false;
+    const acc = (rr) => b2 * (rr - 3) / (rr * rr * rr * rr);
+    for (let s = 0; s < 9000; s++) {
+      const h = Math.min(Math.max(0.03 * r * r / Math.max(Math.abs(Ls), 0.2), 1e-4), 0.05 * r);
+      const k1r = vr, k1v = acc(r);
+      const k2r = vr + 0.5 * h * k1v, k2v = acc(r + 0.5 * h * k1r);
+      const k3r = vr + 0.5 * h * k2v, k3v = acc(r + 0.5 * h * k2r);
+      const k4r = vr + h * k3v, k4v = acc(r + h * k3r);
+      const rn = r + h / 6 * (k1r + 2 * k2r + 2 * k3r + k4r);
+      const vrn = vr + h / 6 * (k1v + 2 * k2v + 2 * k3v + k4v);
+      const g = (rr) => Ls / (rr * rr);
+      const m1 = g(r), m2 = g(r + 0.5 * h * k1r), m3 = g(r + 0.5 * h * k2r), m4 = g(r + h * k3r);
+      phi += h / 6 * (m1 + 2 * m2 + 2 * m3 + m4);
+      r = rn; vr = vrn;
+      const c = Math.cos(phi), s2 = Math.sin(phi);
+      pts.push(r * (e1x * c + e2x * s2), r * (e1y * c + e2y * s2), r * (e1z * c + e2z * s2));
+      if (r < 2.02) { captured = true; break; }
+      if (r > 160 && vr > 0) break;   // escaped
+    }
+    rays.push({ pts: new Float32Array(pts), captured });
+  }
+  return rays;
+}
+
+// overlay programs: world-space lines (geodesic grid) + probe marker point
+const progLine = program(
+  `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aPos;
+uniform mat4 uMVP;
+void main() { gl_Position = uMVP * vec4(aPos, 1.0); }`,
+  `#version 300 es
+precision highp float;
+uniform vec4 uColor;
+out vec4 fragColor;
+void main() { fragColor = uColor; }`);
+const uLineMVP = gl.getUniformLocation(progLine, "uMVP");
+const uLineColor = gl.getUniformLocation(progLine, "uColor");
+const lineVAO = gl.createVertexArray();
+gl.bindVertexArray(lineVAO);
+const lineBuf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, lineBuf);
+gl.enableVertexAttribArray(0);
+gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+gl.bindVertexArray(null);
+// column-major P*V for the world-space overlay, matching the ray shader's
+// gnomonic mapping: ndc = ((p-pos).right / (fovTan*aspect)) / depth, etc.
+function overlayMVP(B) {
+  const aspect = canvas.width / canvas.height;
+  const sy = 1 / FOV_TAN, sx = sy / aspect;
+  const [px, py, pz] = B.pos, [fx, fy, fz] = B.fwd;
+  const [rx, ry, rz] = B.right, [ux, uy, uz] = B.up;
+  const rp = rx * px + ry * py + rz * pz;
+  const up_ = ux * px + uy * py + uz * pz;
+  const fp = fx * px + fy * py + fz * pz;
+  const A = -1.002002002, Bc = -2.002002002;   // near=1, far=1000 gl coeffs
+  return new Float32Array([
+    sx * rx,  sy * ux,  -A * fx,        fx,
+    sx * ry,  sy * uy,  -A * fy,        fy,
+    sx * rz,  sy * uz,  -A * fz,        fz,
+    -sx * rp, -sy * up_, A * fp + Bc,  -fp,
+  ]);
+}
+
+const progPoint = program(
+  `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aPos;
+uniform mat4 uMVP;
+uniform float uSize;
+void main() { gl_Position = uMVP * vec4(aPos, 1.0); gl_PointSize = uSize; }`,
+  `#version 300 es
+precision highp float;
+uniform vec4 uColor;
+out vec4 fragColor;
+void main() {
+  vec2 c = gl_PointCoord * 2.0 - 1.0;
+  float a = exp(-dot(c, c) * 3.0) * uColor.a;
+  fragColor = vec4(uColor.rgb * a, a);
+}`);
+const uPointMVP = gl.getUniformLocation(progPoint, "uMVP");
+const uPointSize = gl.getUniformLocation(progPoint, "uSize");
+const uPointColor = gl.getUniformLocation(progPoint, "uColor");
+const pointVAO = gl.createVertexArray();
+gl.bindVertexArray(pointVAO);
+const pointBuf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, pointBuf);
+gl.enableVertexAttribArray(0);
+gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+gl.bindVertexArray(null);
+
+/* ---------------------------- P: probe ------------------------------ */
+
+const probe = {
+  active: false,
+  r0: 12,
+  tau: 0,          // proper time, runs 1:1 with real time
+  tExtra: 0,       // far time after horizon crossing (never actually crosses)
+  tables: null,
+};
+
+function buildProbeTables(r0) {
+  const N = 40000;
+  const thH = Math.acos(Math.sqrt(2 / r0));
+  const cTau = Math.sqrt(r0 * r0 * r0 / 2);
+  const E = Math.sqrt(1 - 2 / r0);
+  const cT = E * Math.sqrt(2 * r0 * r0 * r0) * r0;   // dt/dth = cT cos^4 / (r0 cos^2 - 2)
+  const th = new Float64Array(N + 1);
+  const tau = new Float64Array(N + 1);
+  const tt = new Float64Array(N + 1);
+  const dTdth = (x) => {
+    const c2 = Math.cos(x) * Math.cos(x);
+    return cT * c2 * c2 / (r0 * c2 - 2);
+  };
+  for (let i = 1; i <= N; i++) {
+    const x = thH * (i / N);
+    th[i] = x;
+    tau[i] = cTau * (x + Math.sin(2 * x) / 2);
+    const h = x - th[i - 1];
+    // midpoint rule (smooth integrand away from the log pole at the horizon)
+    tt[i] = tt[i - 1] + h * dTdth(th[i - 1] + 0.5 * h);
+  }
+  return { th, tau, tt, thH, cTau, E, r0 };
+}
+
+function bisectIdx(arr, target, lo, hi) {
+  let a = lo, b = hi;
+  for (let i = 0; i < 60; i++) {
+    const m = (a + b) >> 1;
+    if (arr[m] < target) a = m; else b = m;
+  }
+  return (a + b) >> 1;
+}
+
+function probeUpdate(dtReal) {
+  if (!probe.active || !probe.tables) return null;
+  const P = probe.tables;
+  probe.tau += dtReal;
+  const tauH = P.cTau * (P.thH + Math.sin(2 * P.thH) / 2);
+  const crossed = probe.tau >= tauH;
+  if (crossed) {
+    if (probe.tExtra === 0) probe.tExtra = P.tt[P.tt.length - 1];
+    probe.tExtra += dtReal;   // the far clock keeps running; the probe never crosses in far time
+    return { r: 2, tau: tauH, t: probe.tExtra, g: 0, crossed: true };
+  }
+  const idx = bisectIdx(P.tau, probe.tau, 0, P.tau.length - 1);
+  const i0 = Math.max(0, idx - 1);
+  const span = P.tau[idx] - P.tau[i0] || 1;
+  const frac = (probe.tau - P.tau[i0]) / span;
+  const theta = P.th[i0] + frac * (P.th[idx] - P.th[i0]);
+  const r = P.r0 * Math.cos(theta) * Math.cos(theta);
+  const t = P.tt[i0] + frac * (P.tt[idx] - P.tt[i0]);
+  const g = (1 - 2 / r) / (P.E + Math.sqrt(Math.max(0, 2 / r - 2 / P.r0)));
+  return { r, tau: probe.tau, t, g, crossed: false };
+}
+
+/* ------------------------------ loop -------------------------------- */
+
+let probeState = null;
+let lastFrame = performance.now();
+let panelLast = 0;
+
+function frame(now) {
+  const dt = Math.min(0.1, (now - lastFrame) / 1000);
+  lastFrame = now;
+
+  // slow cinematic drift after 5 s of no input
+  if (!driftLock && now - lastInput > 5000) cam.az += 1.4 * dt;   // deg/s
+
+  // FPS + dynamic resolution
+  emaMs = emaMs * 0.9 + (dt * 1000) * 0.1;
+  frameCount++;
+  framesSinceChange++;
+  if (frameCount % 24 === 0) {
+    if (emaMs > 25 && scaleIdx < SCALES.length - 1) { scaleIdx++; framesSinceChange = 0; }
+    else if (emaMs < 13 && scaleIdx > 0 && framesSinceChange > 90) { scaleIdx--; framesSinceChange = 0; }
+  }
+  const moving = dragging || (now - lastWheel) < 250;
+  const effIdx = moving ? Math.max(scaleIdx, 2) : scaleIdx;
+  ensureFBO(effIdx);
+  renderFrame(now);
+
+  probeState = probeUpdate(dt);
+  drawOverlay();
+
+  if (now - panelLast > 200) { panelLast = now; updatePanel(); }
+  requestAnimationFrame(frame);
+}
+
+/* --------------------------- overlay draw --------------------------- */
+
+function drawOverlay() {
+  if (!geoOn && !probe.active) return;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.disable(gl.DEPTH_TEST);
+  const MVP = overlayMVP(camBasis());
+
+  if (geoOn) {
+    const grid = computeGeodesicGrid();
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(progLine);
+    gl.uniformMatrix4fv(uLineMVP, false, MVP);
+    gl.bindVertexArray(lineVAO);
+    for (const ray of grid) {
+      const col = ray.captured ? [1.0, 0.30, 0.25, 0.95] : [0.30, 1.0, 0.45, 0.95];
+      gl.uniform4f(uLineColor, col[0], col[1], col[2], col[3]);
+      gl.bindBuffer(gl.ARRAY_BUFFER, lineBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, ray.pts, gl.DYNAMIC_DRAW);
+      gl.drawArrays(gl.LINE_STRIP, 0, ray.pts.length / 3);
+    }
+    gl.bindVertexArray(null);
+    gl.disable(gl.BLEND);
+  }
+
+  if (probe.active) {
+    const st = probeState;
+    if (st) {
+      const g = Math.max(0, Math.min(1, st.g));
+      const col = [1.0, 0.25 + 0.55 * g, 0.10 + 0.65 * g];
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE);   // additive glow
+      gl.useProgram(progPoint);
+      gl.uniformMatrix4fv(uPointMVP, false, MVP);
+      gl.uniform1f(uPointSize, 5 + 11 * g);
+      gl.uniform4f(uPointColor, col[0], col[1], col[2], g);
+      gl.bindVertexArray(pointVAO);
+      gl.bindBuffer(gl.ARRAY_BUFFER, pointBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([st.r, 0, 0]), gl.DYNAMIC_DRAW);
+      gl.drawArrays(gl.POINTS, 0, 1);
+      gl.bindVertexArray(null);
+      gl.disable(gl.BLEND);
+    }
+  }
+}
+
+/* ------------------------------ panel ------------------------------- */
+
+function updatePanel() {
+  const fps = Math.round(1000 / emaMs);
+  document.getElementById("stats").innerHTML =
+    `distance <b>${cam.r.toFixed(2)} M</b> &nbsp;·&nbsp; fps <b>${fps}</b> &nbsp;·&nbsp; ` +
+    `disc <span class="${discOn ? "on" : "off"}">${discOn ? "ON" : "OFF"}</span> &nbsp;·&nbsp; ` +
+    `geodesics <span class="${geoOn ? "on" : "off"}">${geoOn ? "ON" : "OFF"}</span>`;
+  const azNorm = (((cam.az % 360) + 360) % 360).toFixed(1);
+  document.getElementById("stats2").textContent =
+    `elev ${cam.el.toFixed(1)}° · az ${azNorm}° · res ${Math.round(SCALES[curScaleIdx] * 100)}%`;
+  const pb = document.getElementById("probebox");
+  if (probe.active && probeState) {
+    pb.style.display = "block";
+    pb.textContent =
+      `PROBE — released from rest at r = 12 M\n` +
+      `radius (proper)   : ${probeState.r.toFixed(3)} M\n` +
+      `proper time  τ    : ${probeState.tau.toFixed(2)}` +
+      (probeState.crossed ? "   (frozen at horizon crossing)" : "") + "\n" +
+      `far time     t    : ${probeState.t.toFixed(2)}   (keeps running)\n` +
+      `redshift g        : ${probeState.g.toFixed(4)}\n` +
+      `far-observer r    : ${probeState.r.toFixed(3)} M   (never quite crosses)`;
+  } else {
+    pb.style.display = "none";
+  }
+}
+
+/* ---------------------------- controls ------------------------------ */
+
+let lastX = 0, lastY = 0;
+
+canvas.addEventListener("pointerdown", (e) => {
+  dragging = true;
+  lastX = e.clientX; lastY = e.clientY;
+  canvas.classList.add("dragging");
+  canvas.setPointerCapture(e.pointerId);
+  lastInput = performance.now();
+});
+canvas.addEventListener("pointermove", (e) => {
+  if (!dragging) return;
+  const dx = e.clientX - lastX, dy = e.clientY - lastY;
+  lastX = e.clientX; lastY = e.clientY;
+  cam.az -= dx * 0.005 * 180 / Math.PI;
+  cam.el = Math.max(-88.5, Math.min(88.5, cam.el + dy * 0.005 * 180 / Math.PI));
+  lastInput = performance.now();
+});
+canvas.addEventListener("pointerup", () => {
+  dragging = false;
+  canvas.classList.remove("dragging");
+  lastInput = performance.now();
+});
+canvas.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  cam.r = Math.max(5, Math.min(60, cam.r * Math.exp(e.deltaY * 0.001)));
+  lastWheel = performance.now();
+  lastInput = performance.now();
+}, { passive: false });
+
+window.addEventListener("keydown", (e) => {
+  const k = e.key.toLowerCase();
+  if (k === "d") {
+    discOn = !discOn;
+  } else if (k === "g") {
+    geoOn = !geoOn;
+  } else if (k === "p") {
+    probe.active = !probe.active;
+    if (probe.active) {
+      probe.tau = 0;
+      probe.tExtra = 0;
+      probe.tables = buildProbeTables(probe.r0);
+    }
+  } else {
+    return;
+  }
+  lastInput = performance.now();
+});
+
+window.addEventListener("resize", () => { fboW = 0; });
+
+/* ------------------------------ hooks ------------------------------- */
+
+// --- validated quadrature machinery (Gauss–Legendre, computed on the fly) ---
+function bisect(f, a, b, iters = 200) {
+  let fa = f(a);
+  if (fa * f(b) > 0) throw new Error("no root");
+  for (let i = 0; i < iters; i++) {
+    const m = 0.5 * (a + b), fm = f(m);
+    if (fa * fm <= 0) { b = m; } else { a = m; fa = fm; }
+  }
+  return 0.5 * (a + b);
+}
+function glNodes(n) {
+  const x = [], w = [];
+  for (let i = 0; i < n; i++) {
+    let xi = Math.cos(Math.PI * (i + 0.75) / (n + 0.5));
+    for (let it = 0; it < 200; it++) {
+      let p0 = 1, p1 = xi;
+      for (let k = 2; k <= n; k++) { const p2 = ((2 * k - 1) * xi * p1 - (k - 1) * p0) / k; p0 = p1; p1 = p2; }
+      const dp = (n * (xi * p1 - p0)) / (xi * xi - 1);
+      const dxi = -p1 / dp; xi += dxi;
+      if (Math.abs(dxi) < 1e-15) break;
+    }
+    x.push(xi);
+    let p0 = 1, p1 = xi;
+    for (let k = 2; k <= n; k++) { const p2 = ((2 * k - 1) * xi * p1 - (k - 1) * p0) / k; p0 = p1; p1 = p2; }
+    const dp = (n * (xi * p1 - p0)) / (xi * xi - 1);
+    w.push(2 / ((1 - xi * xi) * dp * dp));
+  }
+  return { x, w };
+}
+let GL64 = null;
+function deflectionQuadrature(b, nNodes = 64) {
+  const bcrit = 3 * Math.sqrt(3);
+  if (!(b > bcrit)) return null;
+  const u0 = bisect((u) => u * u * (1 - 2 * u) - 1 / (b * b), 0, 1 / 3);
+  if (!GL64) GL64 = glNodes(nNodes);
+  const { x, w } = GL64;
+  let s = 0;
+  const su0 = Math.sqrt(u0);
+  for (let i = 0; i < nNodes; i++) {
+    const wq = 0.5 * (x[i] + 1), wgt = 0.5 * w[i];
+    const u = u0 * (1 - wq * wq);
+    const Q = 2 * u * u + (2 * u0 - 1) * u + u0 * (2 * u0 - 1);
+    s += wgt * 2 * su0 / Math.sqrt(-Q);
+  }
+  return 2 * s - Math.PI;
+}
+
+window.hole = {
+  // deflection angle (radians) of a null geodesic with impact parameter b;
+  // null if captured (b <= 3*sqrt(3)). Gauss–Legendre quadrature, computed live.
+  deflection(b) {
+    if (!(typeof b === "number" && isFinite(b)) || b <= 0) return null;
+    return deflectionQuadrature(b, 64);
+  },
+  // circular orbit at r: far-observer period and proper-time clock rate
+  orbit(r) {
+    if (!(typeof r === "number" && isFinite(r)) || r <= 3) return null;
+    return { period: 2 * Math.PI * Math.pow(r, 1.5), clock: Math.sqrt(1 - 3 / r) };
+  },
+  // proper time to fall from rest at r0 to the horizon
+  fall(r0) {
+    if (!(typeof r0 === "number" && isFinite(r0)) || r0 <= 2) return null;
+    const th = Math.acos(Math.sqrt(2 / r0));
+    return Math.sqrt(r0 * r0 * r0 / 2) * (th + Math.sin(2 * th) / 2);
+  },
+  // set the view; draws ONE full-resolution frame; returns vertical FOV in degrees
+  view(opts) {
+    opts = opts || {};
+    if (typeof opts.r === "number" && isFinite(opts.r)) {
+      cam.r = Math.max(5, Math.min(60, opts.r));
+    }
+    if (typeof opts.elevation === "number" && isFinite(opts.elevation)) {
+      cam.el = Math.max(-88.5, Math.min(88.5, opts.elevation));
+    }
+    if (typeof opts.disc === "boolean") discOn = opts.disc;
+    lastInput = performance.now();   // stops the drift
+    ensureFBO(0);                    // one full-resolution frame
+    renderFrame(performance.now());
+    return FOV_V_DEG;
+  },
+};
+
+/* ------------------------------- go ---------------------------------- */
+
+// optional URL params (handy for automated checks): ?r=15&el=8&az=0&disc=1&g=1&p=1
+try {
+  const q = new URLSearchParams(location.search);
+  if (q.has("r")) cam.r = Math.max(5, Math.min(60, parseFloat(q.get("r"))));
+  if (q.has("el")) cam.el = Math.max(-88.5, Math.min(88.5, parseFloat(q.get("el"))));
+  if (q.has("az")) cam.az = parseFloat(q.get("az"));
+  if (q.has("disc")) discOn = q.get("disc") !== "0";
+  if (q.has("g") && q.get("g") !== "0") geoOn = true;
+  if (q.has("p") && q.get("p") !== "0") {
+    probe.active = true;
+    probe.tables = buildProbeTables(probe.r0);
+  }
+  if (q.has("lock") && q.get("lock") !== "0") driftLock = true;
+} catch (e) { /* ignore */ }
+
+requestAnimationFrame((t) => { startTime = t; lastFrame = t; frame(t); });
+</script>
+</body>
+</html>

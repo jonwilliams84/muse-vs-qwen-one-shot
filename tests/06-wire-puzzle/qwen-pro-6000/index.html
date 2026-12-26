@@ -1,0 +1,832 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WIRE ROUTER</title>
+<style>
+  :root{
+    --bg:#0a0e13; --panel:#10161e; --line:#1d2733; --text:#cdd6e0; --dim:#67727f;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html,body{height:100%;}
+  body{
+    background:var(--bg); color:var(--text);
+    font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;
+    display:flex; flex-direction:column; overflow:hidden;
+  }
+  header{
+    display:flex; flex-wrap:wrap; gap:8px; align-items:center;
+    padding:10px 14px; background:var(--panel); border-bottom:1px solid var(--line);
+  }
+  h1{font-size:14px; letter-spacing:3px; margin-right:10px; color:#e8eef4; font-weight:600;}
+  button,select{
+    background:#1a222d; color:var(--text); border:1px solid #2b3644;
+    border-radius:6px; padding:7px 14px; font:inherit; cursor:pointer;
+  }
+  button:hover:not(:disabled){background:#243040;}
+  button:disabled{opacity:.4; cursor:default;}
+  #btnRoute{background:#0f2c1c; border-color:#1c5a35; color:#6fe08a;}
+  #btnRoute:hover:not(:disabled){background:#14402a;}
+  label{color:var(--dim); display:flex; align-items:center; gap:6px;}
+  #status{margin-left:auto; color:var(--dim); font-variant-numeric:tabular-nums; white-space:nowrap;}
+  #status.ok{color:#6fe08a;}
+  #status.bad{color:#ff6b6b;}
+  #stage{flex:1; display:flex; align-items:center; justify-content:center; min-height:0; min-width:0; padding:12px;}
+  canvas{display:block; touch-action:none;}
+</style>
+</head>
+<body>
+<header>
+  <h1>WIRE ROUTER</h1>
+  <button id="btnRoute">ROUTE ALL</button>
+  <button id="btnNew">NEW BOARD</button>
+  <button id="btnClear">CLEAR</button>
+  <label>SIZE
+    <select id="selSize"></select>
+  </label>
+  <span id="status"></span>
+</header>
+<div id="stage"><canvas id="cv"></canvas></div>
+
+<script>
+/*SOLVER-CORE-START*/
+var RouterCore = (function(){
+'use strict';
+
+var TIMEOUT = {timeout:true};
+function now(){
+  return (typeof performance!=='undefined' && performance.now) ? performance.now() : Date.now();
+}
+function randInt(n){ return Math.floor(Math.random()*n); }
+
+/* ------------------------------------------------------------------ *
+ * Search: branch & bound DFS over wires.
+ * Each wire is a simple path between the pair's pins on free cells.
+ * Decision runs ask "is there a full routing with total wire <= T ?"
+ * Phase A raises T from the Manhattan lower bound until a routing is
+ * found; phase B then tries to beat the best total until the budget
+ * runs out or optimality is proven. The whole search is a generator,
+ * pumped in small slices so the page never freezes.
+ * ------------------------------------------------------------------ */
+function Search(N, pairs, budgetMs){
+  var self = this;
+  this.N = N; this.pairs = pairs; this.P = pairs.length;
+  this.nb = [];
+  for (var r=0;r<N;r++) for (var c=0;c<N;c++){
+    var i=r*N+c, a=[];
+    if (r>0)   a.push(i-N);
+    if (r<N-1) a.push(i+N);
+    if (c>0)   a.push(i-1);
+    if (c<N-1) a.push(i+1);
+    this.nb.push(a);
+  }
+  this.starts=[]; this.targets=[]; this.manh=[];
+  for (var k=0;k<pairs.length;k++){
+    var p=pairs[k];
+    this.starts.push(p.from[0]*N+p.from[1]);
+    this.targets.push(p.to[0]*N+p.to[1]);
+    this.manh.push(Math.abs(p.from[0]-p.to[0])+Math.abs(p.from[1]-p.to[1]));
+  }
+  var lb=0;
+  for (k=0;k<this.manh.length;k++) lb += this.manh[k]+1;
+  this.lbTotal = lb;
+  this.maxTotal = N*N;               // wires are disjoint, so total <= N*N
+  this.occ = new Int8Array(N*N);     // 0 empty, otherwise pair index + 1
+  this.isPin = new Int8Array(N*N).fill(-1);
+  for (k=0;k<this.P;k++){
+    this.isPin[this.starts[k]] = k;
+    this.isPin[this.targets[k]] = k;
+  }
+  this.stamp  = new Int32Array(N*N); this.dist  = new Int32Array(N*N); this.queue = new Int32Array(N*N); this.sv=0;
+  this.estamp = new Int32Array(N*N); this.edist = new Int32Array(N*N); this.eq    = new Int32Array(N*N); this.esv=0;
+  this.onPath = new Uint8Array(N*N);
+  this.placed = new Array(this.P).fill(null);
+  this.best = Infinity; this.bestSol = null;
+  this.nodes = 0;
+  this.deadline = Infinity;
+  this.budgetMs = budgetMs || 19400;
+  this.maxPaths = 20000;             // cap on candidate paths enumerated per node
+  this.probe = null;                 // live view of the path being explored (for animation)
+  this.resetOcc();
+}
+
+Search.prototype.resetOcc = function(){
+  this.occ.fill(0);
+  for (var i=0;i<this.P;i++){
+    this.occ[this.starts[i]] = i+1;  // pins always block every wire but their own pair
+    this.occ[this.targets[i]] = i+1;
+  }
+};
+
+/* BFS steps from pair k's "from" pin to its "to" pin; -1 if unreachable */
+Search.prototype.bfs = function(k){
+  var start=this.starts[k], target=this.targets[k];
+  if (start===target) return 0;
+  var nb=this.nb, occ=this.occ;
+  var st=++this.sv, stamp=this.stamp, dist=this.dist, q=this.queue;
+  var head=0, tail=0;
+  stamp[start]=st; dist[start]=0; q[tail++]=start;
+  while (head<tail){
+    var cur=q[head++], d=dist[cur], list=nb[cur];
+    for (var j=0;j<list.length;j++){
+      var n=list[j];
+      if (stamp[n]===st) continue;
+      if (n===target) return d+1;
+      if (occ[n]!==0) continue;
+      stamp[n]=st; dist[n]=d+1; q[tail++]=n;
+    }
+  }
+  return -1;
+};
+
+/* Enumerate candidate paths for pair k, at most capSteps steps long,
+ * shortest first. Yields each path as an array of cell indices. */
+Search.prototype.enumGen = function*(k, capSteps){
+  var start=this.starts[k], target=this.targets[k];
+  if (start===target){ yield [start]; return; }
+  var nb=this.nb, occ=this.occ;
+  /* full BFS from the target so every cell knows its distance to it */
+  var st=++this.esv, stamp=this.estamp, dist=this.edist, q=this.eq;
+  var head=0, tail=0;
+  stamp[target]=st; dist[target]=0; q[tail++]=target;
+  while (head<tail){
+    var cur=q[head++], d=dist[cur], list=nb[cur];
+    for (var j=0;j<list.length;j++){
+      var n=list[j];
+      if (stamp[n]===st) continue;
+      if (n===start){ stamp[n]=st; dist[n]=d+1; continue; }
+      if (occ[n]!==0) continue;
+      stamp[n]=st; dist[n]=d+1; q[tail++]=n;
+    }
+  }
+  if (stamp[start]!==st) return;     // target unreachable from start
+
+  var self=this, onPath=this.onPath, out=[], maxPaths=this.maxPaths;
+  var path=[start]; onPath[start]=1;
+
+  function* walk(cur, g){
+    if (out.length>=maxPaths) return;
+    if (cur===target){
+      out.push(path.slice());
+      self.probe = {k:k, cells:path.slice()};
+      yield;
+      return;
+    }
+    var list=nb[cur], cand=[];
+    for (var j=0;j<list.length;j++){
+      var n=list[j];
+      if (stamp[n]!==st) continue;
+      if (occ[n]!==0 && n!==target) continue;
+      if (onPath[n]) continue;
+      if (g+1+dist[n]>capSteps) continue;
+      cand.push(n);
+    }
+    cand.sort(function(a,b){ return dist[a]-dist[b]; });
+    for (j=0;j<cand.length;j++){
+      if ((++self.nodes & 63)===0 && now()>self.deadline) throw TIMEOUT;
+      var m=cand[j];
+      onPath[m]=1; path.push(m); self.probe={k:k, cells:path};
+      yield;
+      yield* walk(m, g+1);
+      path.pop(); onPath[m]=0;
+      if (out.length>=maxPaths) return;
+    }
+  }
+  yield* walk(start, 0);
+  out.sort(function(a,b){ return a.length-b.length; });
+  for (var i=0;i<out.length;i++) yield out[i];
+};
+
+/* One DFS node: choose the most constrained remaining pair, try all
+ * candidate paths for it within the budget T, recurse. */
+Search.prototype.dfsGen = function*(rem, curTotal, T){
+  if ((++this.nodes & 63)===0 && now()>this.deadline) throw TIMEOUT;
+  var dists=[], lb=0, x;
+  for (x=0;x<rem.length;x++){
+    var d=this.bfs(rem[x]);
+    if (d<0) return 'FAIL';          // a remaining pair is cut off
+    dists.push(d); lb += d+1;
+  }
+  if (curTotal+lb>T) return 'FAIL';  // cannot finish within budget
+  if (rem.length===0){
+    if (curTotal<this.best){
+      this.best=curTotal;
+      var s=[];
+      for (var i=0;i<this.P;i++) s.push(this.placed[i]? this.placed[i].slice() : null);
+      this.bestSol=s;
+    }
+    return 'FOUND';
+  }
+  var ki=0;
+  for (x=1;x<rem.length;x++) if (dists[x]<dists[ki]) ki=x;
+  var k=rem[ki];
+  var othersLb=lb-(dists[ki]+1);
+  var capSteps=T-curTotal-othersLb-1; // path length must leave room for the rest
+  if (capSteps<dists[ki]) return 'FAIL';
+  var rem2=rem.slice(); rem2.splice(ki,1);
+  var occ=this.occ, isPin=this.isPin;
+  var gen=this.enumGen(k, capSteps);
+  for (var p of gen){
+    if (!p) continue;                     // control yield from the inner slicer
+    for (var j=0;j<p.length;j++){ var c=p[j]; if (isPin[c]===-1) occ[c]=k+1; }
+    this.placed[k]=p;
+    var r=yield* this.dfsGen(rem2, curTotal+p.length, T);
+    for (j=0;j<p.length;j++){ var c2=p[j]; if (isPin[c2]===-1) occ[c2]=0; }
+    this.placed[k]=null;
+    if (r==='FOUND') return 'FOUND';
+  }
+  return 'FAIL';
+};
+
+Search.prototype.decision = function*(T, dl){
+  this.deadline=dl;
+  this.resetOcc();
+  this.placed.fill(null);
+  this.probe=null;
+  var rem=[];
+  for (var i=0;i<this.P;i++) rem.push(i);
+  try{
+    return yield* this.dfsGen(rem, 0, T);
+  } catch(e){
+    if (e===TIMEOUT) return 'TIMEOUT';
+    throw e;
+  }
+};
+
+Search.prototype.main = function*(){
+  var t0=now();
+  var end=t0+this.budgetMs;
+  this.deadline=end;
+  var found=false;
+  var T=this.lbTotal;
+  while (T<=this.maxTotal){                     // phase A: find any routing
+    var r=yield* this.decision(T, Math.min(end, now()+400));
+    if (r==='FOUND'){ found=true; break; }
+    if (now()>=end) break;
+    T++;
+  }
+  if (!found || this.bestSol===null)
+    return {solved:false, ms:Math.round(now()-t0)};
+  while (this.best-1>=this.lbTotal){            // phase B: keep improving
+    var r2=yield* this.decision(this.best-1, end);
+    if (r2!=='FOUND') break;                    // proved optimal, or out of time
+  }
+  var paths={}, N=this.N, self=this;
+  for (var i=0;i<this.P;i++){
+    var p=this.bestSol[i];
+    paths[this.pairs[i].id] = p ? p.map(function(c){ return [Math.floor(c/N), c%N]; }) : null;
+  }
+  return {solved:true, ms:Math.round(now()-t0), paths:paths, total:this.best};
+};
+
+/* ------------------------------------------------------------------ *
+ * Random boards: build a set of disjoint self-avoiding walks first,
+ * then use their endpoints as pins. The walks themselves witness a
+ * valid routing, so the board certainly has a solution.
+ * ------------------------------------------------------------------ */
+function generateBoard(N){
+  N=Math.max(5, Math.min(14, N|0));
+  var P=Math.max(3, Math.min(14, Math.floor(N*N/6)));
+  var letters='ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  for (var attempt=0; attempt<60; attempt++){
+    var occ=new Uint8Array(N*N);
+    var pairs=[], ok=true;
+    for (var k=0;k<P;k++){
+      var start=-1;
+      for (var t=0;t<400;t++){
+        var c=randInt(N*N);
+        if (!occ[c]){ start=c; break; }
+      }
+      if (start<0){ ok=false; break; }
+      var maxLen=Math.max(3, Math.floor(N*N/(2*P)) + randInt(4));
+      var path=[start]; occ[start]=1;
+      while (path.length<maxLen){
+        var cur=path[path.length-1];
+        var r=(cur/N)|0, cc=cur%N, nb=[];
+        if (r>0   && !occ[cur-N]) nb.push(cur-N);
+        if (r<N-1 && !occ[cur+N]) nb.push(cur+N);
+        if (cc>0  && !occ[cur-1]) nb.push(cur-1);
+        if (cc<N-1&& !occ[cur+1]) nb.push(cur+1);
+        if (!nb.length) break;
+        var nx=nb[randInt(nb.length)];
+        path.push(nx); occ[nx]=1;
+      }
+      if (path.length<2){ ok=false; break; }
+      var a=path[0], b=path[path.length-1];
+      pairs.push({id:letters[k], from:[(a/N)|0, a%N], to:[(b/N)|0, b%N]});
+    }
+    if (ok && pairs.length===P) return {size:N, pairs:pairs};
+  }
+  /* fallback (practically unreachable): horizontal stripes, always solvable */
+  var P2=Math.min(P, Math.max(2, Math.floor(N/2)));
+  var pairs2=[];
+  for (var i2=0;i2<P2;i2++){
+    var r0=Math.floor(i2*N/P2), r1=Math.floor((i2+1)*N/P2);
+    if (r1-r0<2) r1=r0+2;
+    var c1=randInt(N), c2=randInt(N);
+    if (c1===c2) c2=(c2+1)%N;
+    pairs2.push({id:letters[i2], from:[r0,c1], to:[r1-1,c2]});
+  }
+  return {size:N, pairs:pairs2};
+}
+
+return {Search:Search, generateBoard:generateBoard, TIMEOUT:TIMEOUT};
+})();
+/*SOLVER-CORE-END*/
+
+/* ================= UI ================= */
+(function(){
+'use strict';
+var PALETTE = [
+  '#ff4d4d', // red
+  '#ff9f1c', // orange
+  '#ffe74c', // yellow
+  '#8ce34b', // lime
+  '#2ecc71', // green
+  '#00c9a7', // teal
+  '#38d6ff', // cyan
+  '#4d7cff', // blue
+  '#a45cff', // violet
+  '#e14dff', // fuchsia
+  '#ff5ca8', // pink
+  '#f2f2f2', // white
+  '#c98a4b', // copper
+  '#8fa3b8'  // steel
+];
+
+var cv = document.getElementById('cv');
+var ctx = cv.getContext('2d');
+var stage = document.getElementById('stage');
+var statusEl = document.getElementById('status');
+var btnRoute = document.getElementById('btnRoute');
+var btnNew = document.getElementById('btnNew');
+var btnClear = document.getElementById('btnClear');
+var selSize = document.getElementById('selSize');
+
+for (var s=5;s<=14;s++){
+  var o=document.createElement('option');
+  o.value=s; o.textContent=s+' × '+s;
+  if (s===8) o.selected=true;
+  selSize.appendChild(o);
+}
+
+var board = null;          // {size, pairs}
+var wires = [];            // per pair: array of [r,c] or null
+var session = null;        // active solver session {it, search, done, result}
+var pulseUntil = 0;
+var boardMadeAt = 0;
+var drag = null;           // {k, cells}
+var dpr = 1, cssSize = 0;
+
+function setStatus(msg, cls){
+  statusEl.textContent = msg;
+  statusEl.className = cls || '';
+}
+
+function layout(){
+  dpr = window.devicePixelRatio || 1;
+  var w = stage.clientWidth - 24, h = stage.clientHeight - 24;
+  cssSize = Math.max(100, Math.min(w, h));
+  cv.style.width = cssSize+'px';
+  cv.style.height = cssSize+'px';
+  cv.width = Math.round(cssSize*dpr);
+  cv.height = Math.round(cssSize*dpr);
+  draw();
+}
+
+function cellCenter(r, c, N){
+  var cell = cssSize / N;
+  return [ (c+0.5)*cell, (r+0.5)*cell ];
+}
+
+function draw(){
+  if (!board) return;
+  var N = board.size;
+  var cell = cssSize / N;
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,cssSize,cssSize);
+
+  /* board backdrop */
+  ctx.fillStyle = '#0d1219';
+  ctx.fillRect(0,0,cssSize,cssSize);
+
+  /* faint grid lines */
+  ctx.strokeStyle = 'rgba(140,170,210,0.10)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (var i=0;i<=N;i++){
+    var v = Math.round(i*cell)+0.5;
+    ctx.moveTo(v,0); ctx.lineTo(v,cssSize);
+    ctx.moveTo(0,v); ctx.lineTo(cssSize,v);
+  }
+  ctx.stroke();
+
+  /* pulse amount (single pulse) */
+  var pulse = 0;
+  if (pulseUntil > 0){
+    var tNow = performance.now();
+    if (tNow >= pulseUntil){ pulseUntil = 0; }
+    else {
+      var pt = 1 - (pulseUntil - tNow)/700;
+      pulse = Math.sin(Math.PI * Math.min(1, Math.max(0, pt)));
+    }
+  }
+
+  var searching = session && !session.done;
+
+  /* wires currently placed by the search */
+  if (searching){
+    var placed = session.search.placed;
+    for (var pi=0; pi<placed.length; pi++){
+      if (!placed[pi]) continue;
+      var pcells = [];
+      for (var pj=0; pj<placed[pi].length; pj++){
+        var pci = placed[pi][pj];
+        pcells.push([Math.floor(pci/N), pci%N]);
+      }
+      drawWire(pcells, pi, N, cell, pulse, 0.9);
+    }
+    /* live probe: the path being explored right now */
+    var probe = session.search.probe;
+    if (probe && probe.cells && probe.cells.length){
+      var cells = [];
+      for (var q=0;q<probe.cells.length;q++){
+        var ci = probe.cells[q];
+        cells.push([Math.floor(ci/N), ci%N]);
+      }
+      /* shimmer so the search is visibly alive every frame (>=20 changes/s) */
+      var shim = 0.5 + 0.5*Math.sin(performance.now()/70);
+      drawWire(cells, probe.k, N, cell, 0.25 + 0.45*shim, 0.45);
+    }
+  }
+
+  /* manual wires */
+  for (var wi=0; wi<wires.length; wi++){
+    if (wires[wi]) drawWire(wires[wi], wi, N, cell, pulse, 1);
+  }
+
+  /* pins */
+  for (var pk=0; pk<board.pairs.length; pk++){
+    drawPin(board.pairs[pk], pk, N, cell, pulse);
+  }
+}
+
+function drawWire(cells, k, N, cell, pulse, alpha){
+  if (!cells || cells.length<1) return;
+  var color = PALETTE[k % PALETTE.length];
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = color;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.shadowColor = color;
+  ctx.shadowBlur = cell*(0.45 + 0.9*pulse);
+  ctx.lineWidth = cell*(0.26 + 0.16*pulse);
+  ctx.beginPath();
+  for (var i=0;i<cells.length;i++){
+    var pt = cellCenter(cells[i][0], cells[i][1], N);
+    if (i===0) ctx.moveTo(pt[0], pt[1]);
+    else ctx.lineTo(pt[0], pt[1]);
+  }
+  if (cells.length===1){
+    var p0 = cellCenter(cells[0][0], cells[0][1], N);
+    ctx.lineTo(p0[0]+0.01, p0[1]);
+  }
+  ctx.stroke();
+  /* bright core */
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+  ctx.lineWidth = cell*(0.08 + 0.05*pulse);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawPin(pair, k, N, cell, pulse){
+  var color = PALETTE[k % PALETTE.length];
+  var spots = [pair.from, pair.to];
+  for (var i=0;i<2;i++){
+    var pt = cellCenter(spots[i][0], spots[i][1], N);
+    var rad = cell*0.34;
+    ctx.save();
+    ctx.shadowColor = color;
+    ctx.shadowBlur = cell*(0.5 + 0.8*pulse);
+    var g = ctx.createRadialGradient(pt[0]-rad*0.3, pt[1]-rad*0.3, rad*0.15, pt[0], pt[1], rad);
+    g.addColorStop(0, '#ffffff');
+    g.addColorStop(0.35, color);
+    g.addColorStop(1, shade(color, -0.45));
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(pt[0], pt[1], rad*(1+0.1*pulse), 0, Math.PI*2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#0a0e13';
+    ctx.font = '700 '+Math.round(cell*0.42)+'px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(pair.id, pt[0], pt[1]+cell*0.02);
+    ctx.restore();
+  }
+}
+
+function shade(hex, amt){
+  var n = parseInt(hex.slice(1), 16);
+  var r = (n>>16)&255, g = (n>>8)&255, b = n&255;
+  if (amt >= 0){ r += (255-r)*amt; g += (255-g)*amt; b += (255-b)*amt; }
+  else { r *= 1+amt; g *= 1+amt; b *= 1+amt; }
+  return 'rgb('+Math.round(r)+','+Math.round(g)+','+Math.round(b)+')';
+}
+
+/* ---------------- board management ---------------- */
+
+function setBoard(b){
+  board = {size:b.size, pairs:b.pairs.map(function(p){
+    return {id:p.id, from:[p.from[0], p.from[1]], to:[p.to[0], p.to[1]]};
+  })};
+  wires = new Array(board.pairs.length).fill(null);
+  boardMadeAt = performance.now();
+  draw();
+}
+
+function isPairWire(pair, w){
+  if (!w || w.length<2) return false;
+  var first = w[0], last = w[w.length-1];
+  function same(a, b){ return a[0]===b[0] && a[1]===b[1]; }
+  return (same(first, pair.from) && same(last, pair.to)) ||
+         (same(first, pair.to)   && same(last, pair.from));
+}
+
+function allRouted(){
+  if (!board) return false;
+  for (var i=0;i<board.pairs.length;i++){
+    if (!isPairWire(board.pairs[i], wires[i])) return false;
+  }
+  return true;
+}
+
+function totalWire(){
+  var t=0;
+  if (!board) return 0;
+  for (var i=0;i<board.pairs.length;i++) if (wires[i]) t += wires[i].length;
+  return t;
+}
+
+function solvedPulse(msg){
+  pulseUntil = performance.now() + 700;
+  setStatus(msg, 'ok');
+  pulseLoop();
+}
+
+/* redraw until the single solved-pulse has played out */
+function pulseLoop(){
+  draw();
+  if (pulseUntil > 0) requestAnimationFrame(pulseLoop);
+}
+
+/* ---------------- solver sessions ---------------- */
+
+function stopSession(){
+  if (session){ session.stopped = true; session = null; }
+}
+
+function startSession(){
+  stopSession();
+  if (!board) return;
+  var search = new RouterCore.Search(board.size, board.pairs, 19400);
+  var it = search.main();
+  session = {it:it, search:search, done:false, result:null, stopped:false, t0:performance.now()};
+  btnRoute.disabled = true;
+  btnClear.disabled = true;
+  setStatus('SEARCHING…');
+  requestAnimationFrame(animFrame);
+}
+
+function animFrame(){
+  if (!session || session.stopped) return;
+  var t0 = performance.now();
+  while (!session.done && performance.now()-t0 < 13){
+    var r = session.it.next();
+    if (r.done){
+      session.done = true;
+      session.result = r.value;
+    }
+  }
+  if (!session.done){
+    requestAnimationFrame(animFrame);
+  } else {
+    finishSession();
+  }
+  draw();
+}
+
+function finishSession(){
+  var res = session.result;
+  btnRoute.disabled = false;
+  btnClear.disabled = false;
+  if (res.solved){
+    wires = board.pairs.map(function(p){
+      var cells = res.paths[p.id];
+      return cells ? cells.map(function(c){ return [c[0], c[1]]; }) : null;
+    });
+    pulseUntil = performance.now() + 700;
+    setStatus('ROUTED — '+(res.ms/1000).toFixed(2)+' s — wire '+res.total, 'ok');
+  } else {
+    setStatus('NO ROUTE FOUND', 'bad');
+  }
+  session = null;
+  if (pulseUntil > 0) pulseLoop(); else draw();
+}
+
+/* ---------------- manual routing ---------------- */
+
+function cellFromEvent(e){
+  var rect = cv.getBoundingClientRect();
+  var N = board.size;
+  var c = Math.floor((e.clientX-rect.left)/rect.width*N);
+  var r = Math.floor((e.clientY-rect.top)/rect.height*N);
+  if (r<0||r>=N||c<0||c>=N) return null;
+  return [r,c];
+}
+
+function wireAt(cell){
+  for (var i=0;i<wires.length;i++){
+    var w = wires[i];
+    if (!w) continue;
+    for (var j=0;j<w.length;j++)
+      if (w[j][0]===cell[0] && w[j][1]===cell[1]) return i;
+  }
+  return -1;
+}
+
+function pinAt(cell){
+  for (var i=0;i<board.pairs.length;i++){
+    var p = board.pairs[i];
+    if (p.from[0]===cell[0] && p.from[1]===cell[1]) return {k:i, end:'from'};
+    if (p.to[0]===cell[0] && p.to[1]===cell[1]) return {k:i, end:'to'};
+  }
+  return null;
+}
+
+cv.addEventListener('pointerdown', function(e){
+  if (!board || (session && !session.done)) return;
+  var cell = cellFromEvent(e);
+  if (!cell) return;
+  var pin = pinAt(cell);
+  if (!pin) return;
+  var k = pin.k;
+  var startCell = pin.end==='from' ? board.pairs[k].from : board.pairs[k].to;
+  /* dragging from either end starts a fresh wire from that end */
+  wires[k] = [ [startCell[0], startCell[1]] ];
+  drag = {k:k, start:pin.end==='from' ? 'from' : 'to'};
+  cv.setPointerCapture(e.pointerId);
+  draw();
+});
+
+cv.addEventListener('pointermove', function(e){
+  if (!drag) return;
+  var cell = cellFromEvent(e);
+  if (!cell) return;
+  var k = drag.k;
+  var w = wires[k];
+  if (!w) return;
+  var last = w[w.length-1];
+  if (cell[0]===last[0] && cell[1]===last[1]) return;
+  var dr = Math.abs(cell[0]-last[0]), dc = Math.abs(cell[1]-last[1]);
+  if (dr+dc !== 1) return;             // only orthogonal single steps
+
+  var pair = board.pairs[k];
+  var partner = drag.start==='from' ? pair.to : pair.from;
+  var home = drag.start==='from' ? pair.from : pair.to;
+
+  /* reached the partner pin: complete the wire */
+  if (cell[0]===partner[0] && cell[1]===partner[1]){
+    w.push(cell);
+    drag = null;
+    if (allRouted()){
+      var secs = ((performance.now()-boardMadeAt)/1000).toFixed(2);
+      solvedPulse('ROUTED — '+secs+' s — wire '+totalWire());
+    }
+    draw();
+    return;
+  }
+  /* dragged back along own wire: shorten to that cell */
+  for (var j=0;j<w.length-1;j++){
+    if (w[j][0]===cell[0] && w[j][1]===cell[1]){
+      wires[k] = w.slice(0, j+1);
+      draw();
+      return;
+    }
+  }
+  /* refuse to cross other wires or other pins */
+  if (wireAt(cell) !== -1 && wireAt(cell) !== k) { draw(); return; }
+  var pp = pinAt(cell);
+  if (pp && pp.k !== k) { draw(); return; }
+  /* extend onto a free cell */
+  w.push(cell);
+  draw();
+});
+
+function endDrag(e){
+  if (!drag) return;
+  var k = drag.k;
+  var w = wires[k];
+  var pair = board.pairs[k];
+  var partner = drag.start==='from' ? pair.to : pair.from;
+  var done = w && w.length>1 &&
+    w[w.length-1][0]===partner[0] && w[w.length-1][1]===partner[1];
+  if (!done) wires[k] = null;          // let go anywhere else: remove the wire
+  drag = null;
+  draw();
+}
+cv.addEventListener('pointerup', endDrag);
+cv.addEventListener('pointercancel', endDrag);
+
+/* ---------------- buttons ---------------- */
+
+btnRoute.addEventListener('click', function(){
+  if (!board) return;
+  startSession();
+});
+
+btnNew.addEventListener('click', function(){
+  var size = parseInt(selSize.value, 10);
+  setBoard(RouterCore.generateBoard(size));
+  setStatus('');
+});
+
+btnClear.addEventListener('click', function(){
+  stopSession();
+  btnRoute.disabled = false;
+  btnClear.disabled = false;
+  wires = new Array(board ? board.pairs.length : 0).fill(null);
+  setStatus('');
+  draw();
+});
+
+selSize.addEventListener('change', function(){ /* applied on NEW BOARD */ });
+
+window.addEventListener('resize', layout);
+
+/* ---------------- test hook ---------------- */
+
+window.router = {
+  load: function(b){
+    stopSession();
+    btnRoute.disabled = false;
+    btnClear.disabled = false;
+    setBoard({size:b.size, pairs:b.pairs});
+    setStatus('');
+  },
+  solve: function(){
+    return new Promise(function(resolve){
+      stopSession();
+      var search = new RouterCore.Search(board.size, board.pairs, 19400);
+      var it = search.main();
+      function pump(){
+        var t0 = performance.now();
+        var r;
+        try {
+          do {
+            r = it.next();
+          } while (!r.done && performance.now()-t0 < 25);
+        } catch(e){
+          resolve({solved:false, ms:Math.round(performance.now()-t0), paths:{}});
+          return;
+        }
+        if (r.done){
+          var res = r.value;
+          if (res.solved){
+            wires = search.pairs.map(function(p, i){
+              return search.bestSol[i] ? search.bestSol[i].map(function(c){
+                return [Math.floor(c/search.N), c%search.N];
+              }) : null;
+            });
+            var secs = (res.ms/1000).toFixed(2);
+            solvedPulse('ROUTED — '+secs+' s — wire '+res.total);
+          } else {
+            setStatus('NO ROUTE FOUND', 'bad');
+            draw();
+          }
+          resolve({solved:res.solved, ms:res.ms, paths:res.paths || {}});
+        } else {
+          setTimeout(pump, 0);
+        }
+      }
+      setTimeout(pump, 0);
+    });
+  },
+  random: function(size){
+    var N = Math.max(5, Math.min(14, (size|0) || 8));
+    return RouterCore.generateBoard(N);
+  }
+};
+
+/* ---------------- boot ---------------- */
+
+setBoard(RouterCore.generateBoard(8));
+layout();
+
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,1098 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>THE SEPPIA VAULT &mdash; a heist film</title>
+<style>
+  :root{
+    --gold:#ffd24a; --gold2:#f5a623; --cyan:#4ad9ff; --red:#ff3b5c;
+    --green:#58ff9b; --ink:#e8e6df; --bg:#07070d;
+  }
+  html,body{margin:0;padding:0;background:#000;color:var(--ink);
+    font-family:"Courier New",ui-monospace,Menlo,Consolas,monospace;}
+  #wrap{display:flex;flex-direction:column;align-items:center;min-height:100vh;
+    justify-content:center;background:radial-gradient(1200px 700px at 50% 20%,#101020 0%,#05050a 60%,#000 100%);}
+  #stage{position:relative;width:960px;max-width:96vw;}
+  canvas{display:block;width:100%;height:auto;background:#000;border:1px solid #1c1c2a;
+    border-radius:10px;box-shadow:0 30px 80px rgba(0,0,0,.8),0 0 0 1px rgba(255,210,74,.06);}
+  #controls{display:flex;gap:10px;align-items:center;margin-top:14px;flex-wrap:wrap;justify-content:center;}
+  button{cursor:pointer;font-family:inherit;font-size:14px;letter-spacing:.08em;
+    color:var(--ink);background:#12121e;border:1px solid #2a2a3d;border-radius:8px;
+    padding:9px 16px;transition:all .15s ease;text-transform:uppercase;}
+  button:hover{border-color:var(--gold);color:var(--gold);box-shadow:0 0 14px rgba(255,210,74,.25);}
+  button:active{transform:translateY(1px);}
+  button.primary{background:linear-gradient(180deg,#2a2116,#1a140c);border-color:var(--gold2);color:var(--gold);}
+  #hud{display:flex;gap:18px;align-items:center;margin-top:10px;font-size:12px;color:#8a8a9a;letter-spacing:.12em;}
+  #hud b{color:var(--gold);font-weight:normal;}
+  #bar{position:relative;width:520px;max-width:80vw;height:4px;background:#1a1a28;border-radius:2px;overflow:hidden;}
+  #barfill{position:absolute;left:0;top:0;bottom:0;width:0%;background:linear-gradient(90deg,var(--gold2),var(--gold));}
+  .hint{margin-top:10px;font-size:11px;color:#55556a;letter-spacing:.1em;text-align:center;}
+  #startOverlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;
+    justify-content:center;background:rgba(4,4,10,.86);border-radius:10px;cursor:pointer;z-index:5;
+    backdrop-filter:blur(2px);}
+  #startOverlay h1{font-size:44px;margin:0 0 6px;color:var(--gold);letter-spacing:.18em;
+    text-shadow:0 0 30px rgba(255,210,74,.4);}
+  #startOverlay p{margin:4px 0;color:#9a9aac;letter-spacing:.2em;font-size:13px;}
+  #startOverlay .play{margin-top:26px;font-size:20px;color:var(--ink);border:1px solid var(--gold2);
+    padding:14px 34px;border-radius:10px;background:rgba(255,210,74,.06);letter-spacing:.2em;
+    animation:pulse 1.6s ease-in-out infinite;}
+  @keyframes pulse{0%,100%{box-shadow:0 0 0 rgba(255,210,74,.0);}50%{box-shadow:0 0 26px rgba(255,210,74,.35);}}
+  .hidden{display:none !important;}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="stage">
+    <canvas id="film" width="960" height="600"></canvas>
+    <div id="startOverlay">
+      <h1>THE SEPPIA VAULT</h1>
+      <p>EIGHT LOCKS &middot; ONE CREW &middot; NO WAY IN BUT THROUGH</p>
+      <div class="playish" id="startBtn">&#9654;&nbsp; CLICK TO ROLL FILM</div>
+      <p style="font-size:11px;color:#55556a;margin-top:16px">sound starts on this click &mdash; that&rsquo;s the rule</p>
+    </div>
+  </div>
+  <div id="controls">
+    <button id="playBtn" class="primary">&#10074;&#10074; Pause</button>
+    <button id="skipBtn">Skip &raquo;</button>
+    <button id="restartBtn">&#8635; Restart</button>
+    <button id="muteBtn">&#128266; Sound: On</button>
+  </div>
+  <div id="hud">
+    <span id="sceneLabel">INTRO</span>
+    <div id="bar"><div id="barfill"></div></div>
+    <span id="timeLabel">00:00 / 00:00</span>
+    <span>SOLVER: <b id="solvedCount">0/8</b></span>
+  </div>
+  <div class="hint">every lock above is opened by the real <b>crack(lock)</b> &mdash; the film never fakes an answer</div>
+</div>
+
+<script src="crack.js"></script>
+<script>
+"use strict";
+/* =========================================================================
+   THE SEPPIA VAULT — a ~90 second heist film rendered on a canvas.
+   Each of the 8 locks is solved for real with window.crack(lock) and the
+   returned answer is what gets animated. No fetch, no modules, no network.
+   ========================================================================= */
+
+/* ---- the eight sample locks, embedded inline (no files, no fetch) ---- */
+var LOCKS = [
+  {"type":"keypad","seen":[4739,5785,7439,4124,789,1751,3501,1501,2362,1378]},
+  {"type":"cipher","text":"SSPW SS MB ZVP FRCNN GH YRUB LQJ PCLTU EKK ZLGJSC. GU BZW CSLU ZVP UKR NRGH, LQJ DWHGGP GU BZW HFTQM MZXX PCRZVPU."},
+  {"type":"dials","n":4,"grid":[[1,4,3,0],[1,0,3,2],[3,0,1,0],[2,1,1,0]]},
+  {"type":"picture","rows":[[6],[6],[5],[3],[2,3],[1,3],[2],[]],"cols":[[6],[5],[4],[3],[3],[2,3],[3],[2]]},
+  {"type":"lasers","grid":["**....","...#..","......",".##...","*.....","......"],"mirrors":3},
+  {"type":"guards","grid":["#########","#S......#","#..#....#","##......#","##.#.####","#..#....#","#.......#","#.#....E#","#########"],"guards":[{"path":[[5,4],[5,5],[5,6],[5,7],[5,6],[5,5]]},{"path":[[3,4],[4,4],[5,4],[6,4],[7,4],[6,4],[5,4],[4,4]]}]},
+  {"type":"crates","grid":["#######","#   # #","# .   #","#  $$ #","#  .@ #","#   # #","#######"]},
+  {"type":"loot","weight":158,"volume":114,"items":[{"w":30,"v":12,"gold":156},{"w":31,"v":36,"gold":235},{"w":43,"v":17,"gold":198},{"w":25,"v":63,"gold":361},{"w":50,"v":21,"gold":231},{"w":60,"v":37,"gold":362},{"w":30,"v":31,"gold":234},{"w":47,"v":10,"gold":226}]}
+];
+
+/* ---- canvas + timing ---- */
+var cvs = document.getElementById("film");
+var ctx = cvs.getContext("2d");
+var W = cvs.width, H = cvs.height;
+
+function clamp(x,a,b){ return x<a?a:(x>b?b:x); }
+function lerp(a,b,t){ return a+(b-a)*t; }
+function ease(t){ t=clamp(t,0,1); return t<0.5?2*t*t:1-Math.pow(-2*t+2,2)/2; }
+function easeOut(t){ t=clamp(t,0,1); return 1-Math.pow(1-t,3); }
+function frac(x){ return x-Math.floor(x); }
+function hash(n){ var s=Math.sin(n*127.1)*43758.5453; return s-Math.floor(s); }
+
+/* ---- scene table ---- */
+var SCENES = [
+  {name:"INTRO",        dur:5},
+  {name:"LOCK 1 · KEYPAD", dur:9},
+  {name:"LOCK 2 · CIPHER", dur:9},
+  {name:"LOCK 3 · DIALS",  dur:9},
+  {name:"LOCK 4 · PICTURE",dur:9},
+  {name:"LOCK 5 · LASERS", dur:9},
+  {name:"LOCK 6 · GUARDS", dur:10},
+  {name:"LOCK 7 · CRATES", dur:10},
+  {name:"LOCK 8 · LOOT",   dur:9},
+  {name:"THE VAULT",       dur:9}
+];
+var CUM=[]; (function(){ var a=0; for(var i=0;i<SCENES.length;i++){ CUM.push(a); a+=SCENES[i].dur; } })();
+var TOTAL=CUM[CUM.length-1]+SCENES[SCENES.length-1].dur;
+
+var filmTime=0, playing=false, curScene=-1, lastTs=null, ended=false;
+var fired={};           // per-scene one-shot audio flags
+var answers=new Array(LOCKS.length+2).fill(null); // answers[i+1] for lock i
+var solved=0;
+
+function sceneAt(t){ for(var i=SCENES.length-1;i>=0;i--){ if(t>=CUM[i]) return i; } return 0; }
+
+/* =========================================================================
+   AUDIO — created/resumed only on a user click.
+   ========================================================================= */
+var actx=null, master=null, muted=false, droneOn=false;
+function initAudio(){
+  if(actx) { resumeAudio(); return; }
+  var AC=window.AudioContext||window.webkitAudioContext;
+  if(!AC) return;
+  try{
+    actx=new AC();
+    master=actx.createGain(); master.gain.value=muted?0:0.5; master.connect(actx.destination);
+    startDrone();
+  }catch(e){ actx=null; }
+}
+function resumeAudio(){ if(actx&&actx.state==="suspended"){ actx.resume(); } }
+function startDrone(){
+  if(!actx||droneOn) return; droneOn=true;
+  var filt=actx.createBiquadFilter(); filt.type="lowpass"; filt.frequency.value=200; filt.Q.value=0.7;
+  var g=actx.createGain(); g.gain.value=0.05;
+  var o1=actx.createOscillator(); o1.type="sawtooth"; o1.frequency.value=55;
+  var o2=actx.createOscillator(); o2.type="sawtooth"; o2.frequency.value=55.4;
+  var o3=actx.createOscillator(); o3.type="sine"; o3.frequency.value=110;
+  var g3=actx.createGain(); g3.gain.value=0.4;
+  o1.connect(filt); o2.connect(filt); o3.connect(g3); g3.connect(filt);
+  filt.connect(g); g.connect(master);
+  var lfo=actx.createOscillator(); lfo.frequency.value=0.08;
+  var lg=actx.createGain(); lg.gain.value=90;
+  lfo.connect(lg); lg.connect(filt.frequency);
+  o1.start(); o2.start(); o3.start(); lfo.start();
+}
+function envG(g,t0,a,d,peak){
+  g.gain.setValueAtTime(0.0001,t0);
+  g.gain.linearRampToValueAtTime(peak,t0+a);
+  g.gain.exponentialRampToValueAtTime(0.0001,t0+a+d);
+}
+function blip(freq,dur,type,vol,when){
+  if(!actx||muted) return;
+  dur=dur||0.12; type=type||"square"; vol=vol||0.16; when=when||0;
+  var t0=actx.currentTime+when;
+  var o=actx.createOscillator(); o.type=type; o.frequency.setValueAtTime(freq,t0);
+  var g=actx.createGain(); envG(g,t0,0.008,dur,vol);
+  o.connect(g); g.connect(master); o.start(t0); o.stop(t0+dur+0.15);
+}
+function slide(f0,f1,dur,type,vol){
+  if(!actx||muted) return;
+  var t0=actx.currentTime;
+  var o=actx.createOscillator(); o.type=type||"sine";
+  o.frequency.setValueAtTime(f0,t0); o.frequency.exponentialRampToValueAtTime(Math.max(1,f1),t0+dur);
+  var g=actx.createGain(); envG(g,t0,0.01,dur,vol||0.14);
+  o.connect(g); g.connect(master); o.start(t0); o.stop(t0+dur+0.2);
+}
+function noise(dur,vol,cut){
+  if(!actx||muted) return;
+  var t0=actx.currentTime;
+  var len=Math.floor(actx.sampleRate*dur);
+  var buf=actx.createBuffer(1,len,actx.sampleRate);
+  var d=buf.getChannelData(0);
+  for(var i=0;i<len;i++){ d[i]=(Math.random()*2-1)*Math.pow(1-i/len,2); }
+  var src=actx.createBufferSource(); src.buffer=buf;
+  var f=actx.createBiquadFilter(); f.type="lowpass"; f.frequency.value=cut||1200;
+  var g=actx.createGain(); g.gain.value=vol||0.2;
+  src.connect(f); f.connect(g); g.connect(master); src.start(t0);
+}
+function chord(freqs,dur,type,vol){ for(var i=0;i<freqs.length;i++) blip(freqs[i],dur,type,vol,i*0.03); }
+var SFX={
+  ui:function(){ blip(880,0.06,"square",0.10); },
+  beep:function(){ blip(1320,0.07,"square",0.14); },
+  tick:function(){ blip(2200+Math.random()*400,0.03,"square",0.05); },
+  clack:function(){ noise(0.08,0.18,2500); blip(180,0.05,"square",0.10); },
+  thunk:function(){ noise(0.15,0.25,500); blip(90,0.12,"sine",0.2); },
+  sweep:function(){ slide(200,1400,0.5,"sawtooth",0.08); },
+  chime:function(){ chord([660,880,1320],0.5,"sine",0.12); },
+  rumble:function(){ noise(0.9,0.3,220); slide(60,40,0.9,"sine",0.25); },
+  coin:function(){ blip(1568,0.09,"triangle",0.12); blip(2093,0.12,"triangle",0.10,0.05); },
+  laser:function(){ slide(1800,300,0.3,"sawtooth",0.08); },
+  alarm:function(){ blip(440,0.15,"square",0.08); blip(415,0.15,"square",0.08,0.18); }
+};
+function sfx(name){ if(SFX[name]) SFX[name](); }
+function fireOnce(key,fn){ if(fired[key]) return; fired[key]=true; fn(); }
+
+/* =========================================================================
+   shared drawing helpers
+   ========================================================================= */
+function rr(x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);
+  ctx.arcTo(x+w,y,x+w,y+h,r);
+  ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r);
+  ctx.arcTo(x,y,x+w,y,r);
+  ctx.closePath();
+}
+function bgGrad(top,bot){
+  var g=ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,top); g.addColorStop(1,bot);
+  ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
+}
+function vignette(){
+  var g=ctx.createRadialGradient(W/2,H/2,H*0.35,W/2,H/2,H*0.75);
+  g.addColorStop(0,"rgba(0,0,0,0)"); g.addColorStop(1,"rgba(0,0,0,0.55)");
+  ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
+}
+function grain(alpha){
+  ctx.save(); ctx.globalAlpha=alpha;
+  for(var i=0;i<40;i++){
+    var x=hash(i+filmTime*60)*W, y=hash(i*7+filmTime*60)*H;
+    ctx.fillStyle= hash(i*13)>0.5 ? "rgba(255,255,255,0.5)" : "rgba(0,0,0,0.5)";
+    ctx.fillRect(x,y,1.5,1.5);
+  }
+  ctx.restore();
+}
+function title(text,sub,y,color){
+  ctx.textAlign="center";
+  ctx.fillStyle=color||"#ffd24a";
+  ctx.font="bold 30px 'Courier New',monospace";
+  ctx.fillText(text,W/2,y);
+  if(sub){ ctx.fillStyle="#8a8a9a"; ctx.font="14px 'Courier New',monospace"; ctx.fillText(sub,W/2,y+26); }
+  ctx.textAlign="left";
+}
+function statusLine(text,color,x,y){
+  ctx.textAlign="left"; ctx.fillStyle=color||"#58ff9b";
+  ctx.font="13px 'Courier New',monospace";
+  ctx.fillText(text,x,y);
+}
+function panel(x,y,w,h,label){
+  ctx.fillStyle="rgba(10,10,20,0.72)";
+  rr(x,y,w,h,12); ctx.fill();
+  ctx.strokeStyle="rgba(255,210,74,0.25)"; ctx.lineWidth=1; rr(x,y,w,h,12); ctx.stroke();
+  if(label){ ctx.fillStyle="#66667a"; ctx.font="11px 'Courier New',monospace"; ctx.fillText(label,x+12,y+18); }
+}
+function solvedBadge(x,y,ok){
+  ctx.save();
+  ctx.fillStyle= ok? "rgba(88,255,155,0.12)":"rgba(255,59,92,0.12)";
+  rr(x,y,150,30,8); ctx.fill();
+  ctx.strokeStyle= ok? "#58ff9b":"#ff3b5c"; rr(x,y,150,30,8); ctx.stroke();
+  ctx.fillStyle= ok? "#58ff9b":"#ff3b5c";
+  ctx.font="bold 13px 'Courier New',monospace"; ctx.textAlign="center";
+  ctx.fillText(ok?"LOCK OPEN":"LOCK HELD",x+75,y+20);
+  ctx.textAlign="left"; ctx.restore();
+}
+
+/* draw a text grid of cells */
+function drawCellGrid(grid,ox,oy,cell,cellFn){
+  var Hh=grid.length, Ww=grid[0].length;
+  for(var r=0;r<Hh;r++)for(var c=0;c<Ww;c++){
+    cellFn(grid[r][c],r,c,ox+c*cell,oy+r*cell,cell);
+  }
+}
+
+/* =========================================================================
+   SCENE 0 — INTRO
+   ========================================================================= */
+function drawIntro(t){
+  bgGrad("#0a0a16","#05050a");
+  // searchlight sweep
+  var ang=-0.5+Math.sin(t*0.7)*0.3;
+  ctx.save(); ctx.translate(W/2,-40); ctx.rotate(ang);
+  var g=ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,"rgba(255,210,74,0.10)"); g.addColorStop(1,"rgba(255,210,74,0)");
+  ctx.fillStyle=g; ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(-160,H); ctx.lineTo(160,H); ctx.closePath(); ctx.fill();
+  ctx.restore();
+  // city skyline silhouette
+  ctx.fillStyle="#0d0d18";
+  for(var i=0;i<24;i++){
+    var bw=W/24, bh=60+hash(i)*120;
+    ctx.fillRect(i*bw,H-bh,bw-3,bh);
+    ctx.fillStyle= hash(i*3)>0.6? "rgba(255,210,74,0.25)":"#0d0d18";
+    for(var wy=0;wy<3;wy++)for(var wx=0;wx<2;wx++){
+      if(hash(i*7+wy*3+wx)>0.5) ctx.fillRect(i*bw+6+wx*10,H-bh+10+wy*18,5,7);
+    }
+    ctx.fillStyle="#0d0d18";
+  }
+  var a=clamp(t/1.2,0,1);
+  ctx.globalAlpha=a;
+  ctx.textAlign="center";
+  ctx.fillStyle="#ffd24a"; ctx.font="bold 54px 'Courier New',monospace";
+  ctx.fillText("THE SEPPIA VAULT",W/2,H/2-40);
+  ctx.fillStyle="#e8e6df"; ctx.font="18px 'Courier New',monospace";
+  ctx.fillText("eight locks stand between the crew and the gold",W/2,H/2+4);
+  ctx.fillStyle="#8a8a9a"; ctx.font="14px 'Courier New',monospace";
+  ctx.fillText("one cracker. one shot. no backups.",W/2,H/2+32);
+  ctx.globalAlpha=1; ctx.textAlign="left";
+  // countdown film leader
+  var lead=clamp((t-3)/2,0,1);
+  if(lead>0&&lead<1){
+    ctx.strokeStyle="rgba(255,210,74,"+(0.5*(1-lead))+")"; ctx.lineWidth=3;
+    ctx.beginPath(); ctx.arc(W/2,H/2,80+lead*200,0,Math.PI*2); ctx.stroke();
+  }
+}
+
+/* =========================================================================
+   SCENE 1 — KEYPAD (LCG recovery)
+   ========================================================================= */
+var KP_KEYS={"1":[0,0],"2":[1,0],"3":[2,0],"4":[0,1],"5":[1,1],"6":[2,1],"7":[0,2],"8":[1,2],"9":[2,2],"*":[0,3],"0":[1,3],"#":[2,3]};
+function drawKeypad(t,lock,ans){
+  bgGrad("#0a0f14","#06080c");
+  title("THE KEYPAD","ten codes were seen. three more are wanted.",64);
+  var px=120,py=120,pw=340,ph=380;
+  panel(px,py,pw,ph,"SEEN CODES — the pattern they left behind");
+  ctx.font="15px 'Courier New',monospace";
+  var seen=lock.seen;
+  for(var i=0;i<seen.length;i++){
+    var ry=py+44+i*30;
+    var reveal=clamp((t-0.5-i*0.12)/0.4,0,1);
+    ctx.globalAlpha=reveal;
+    ctx.fillStyle= i>=seen.length-3? "#ffd24a":"#7a7a8a";
+    ctx.fillText(String(seen[i]).padStart(4,"0"),px+24,ry);
+    ctx.globalAlpha=1;
+  }
+  // keypad
+  var kx=520,ky=140,cs=74,gap=12;
+  panel(kx-20,ky-40,cs*3+gap*2+40,cs*4+gap*3+70,"DIAL THE ANSWER");
+  // figure out which digits to press: the three wanted codes
+  var wanted=ans||[];
+  var presses=[]; // {digit, time}
+  var tm=2.5;
+  for(var wi=0;wi<wanted.length;wi++){
+    var code=String(wanted[wi]);
+    for(var di=0;di<code.length;di++){ presses.push({d:code[di],t:tm}); tm+=0.35; }
+    tm+=0.5;
+  }
+  for(var key in KP_KEYS){
+    var p=KP_KEYS[key], x=kx+p[0]*(cs+gap), y=ky+p[1]*(cs+gap);
+    var lit=0;
+    for(var pi=0;pi<presses.length;pi++){
+      if(presses[pi].d===key){
+        var dt=t-presses[pi].t;
+        if(dt>0&&dt<0.3) lit=Math.max(lit,1-dt/0.3);
+      }
+    }
+    ctx.fillStyle= lit>0? "rgba(255,210,74,"+(0.25+lit*0.5)+")":"rgba(20,22,34,0.9)";
+    rr(x,y,cs,cs,10); ctx.fill();
+    ctx.strokeStyle= lit>0? "#ffd24a":"#2a2c40"; ctx.lineWidth=1.5; rr(x,y,cs,cs,10); ctx.stroke();
+    ctx.fillStyle= lit>0? "#ffd24a":"#9a9aac";
+    ctx.font="bold 26px 'Courier New',monospace"; ctx.textAlign="center";
+    ctx.fillText(key,x+cs/2,y+cs/2+9); ctx.textAlign="left";
+  }
+  // progress of presses
+  var done=0; for(var pi2=0;pi2<presses.length;pi2++){ if(t>presses[pi2].t)done++; }
+  statusLine(done+" / "+presses.length+" digits entered","#4ad9ff",px,py+ph+30);
+  if(done===presses.length&&presses.length){
+    fireOnce("kp_done",function(){ sfx("chime"); });
+    var a2=clamp((t-(tm+0.3))/0.6,0,1);
+    ctx.globalAlpha=a2; ctx.fillStyle="#58ff9b"; ctx.font="bold 20px 'Courier New',monospace";
+    ctx.fillText("ACCESS GRANTED",kx,ky+cs*4+gap*3+40); ctx.globalAlpha=1;
+  }
+  // per-press beeps
+  for(var bi=0;bi<presses.length;bi++){
+    if(t>=presses[bi].t) fireOnce("kp_b"+bi,function(){ sfx("beep"); });
+  }
+}
+
+/* =========================================================================
+   SCENE 2 — CIPHER (Vigenere)
+   ========================================================================= */
+function drawCipher(t,lock,ans){
+  bgGrad("#100a14","#08060c");
+  title("THE CIPHER","a Vigenere letter, keyed and scrambled",64);
+  var ct=lock.text, pt=ans||"";
+  // strip punctuation to map letters; build per-letter reveal
+  var words=ct.split(" ");
+  var pwords=pt.split(" ");
+  var cx=90,cy=150;
+  panel(cx-20,cy-40,W-2*(cx-20),300,"INTERCEPTED TRANSMISSION");
+  ctx.font="bold 26px 'Courier New',monospace";
+  var x=cx,y=cy+10;
+  var maxW=W-2*cx;
+  // ciphertext row (top)
+  ctx.fillStyle="#5a5a6e"; ctx.font="16px 'Courier New',monospace";
+  ctx.fillText(ct.slice(0,64)+(ct.length>64?"…":""),cx,cy-12);
+  // plaintext reveal, word wrapped
+  var revealT=clamp((t-1.2)/(pt.length*0.045+1),0,1);
+  var revealCount=Math.floor(revealT*pt.length);
+  ctx.font="bold 26px 'Courier New',monospace";
+  var line="",lineY=y+40;
+  var drawn=0;
+  for(var wi=0;wi<pwords.length;wi++){
+    var word=pwords[wi];
+    var test=line? line+" "+word:word;
+    if(ctx.measureText(test).width>maxW&&line){
+      drawRevealLine(line,drawn,cx,lineY,revealCount);
+      drawn+=line.length+1; line=word; lineY+=40;
+    } else line=test;
+  }
+  if(line) drawRevealLine(line,drawn,cx,lineY,revealCount);
+  function drawRevealLine(str,offset,px,py,revealed){
+    for(var i=0;i<str.length;i++){
+      var gi=offset+i;
+      var chh=str[i];
+      if(chh===" "){ continue; }
+      if(gi<revealed){
+        ctx.fillStyle="#ffd24a";
+        ctx.fillText(chh,px,py);
+      } else if(gi<revealed+6){
+        // scrambling
+        var sc=String.fromCharCode(65+Math.floor(hash(gi+Math.floor(t*20))*26));
+        ctx.fillStyle="rgba(74,217,255,0.8)";
+        ctx.fillText(sc,px,py);
+      }
+      px+=ctx.measureText("M").width*0.62;
+    }
+  }
+  // progress
+  var pct=Math.floor(revealT*100);
+  statusLine("decoding… "+pct+"%","#4ad9ff",cx,cy+250);
+  if(revealT>=1){ fireOnce("ci_done",function(){ sfx("chime"); }); }
+  // ticking while decoding
+  if(revealT>0&&revealT<1) fireOnce("ci_tick"+Math.floor(t*4),function(){ sfx("tick"); });
+}
+
+/* =========================================================================
+   SCENE 3 — DIALS (lights-out over GF(5))
+   ========================================================================= */
+function drawDials(t,lock,ans){
+  bgGrad("#0a1210","#060a09");
+  title("THE DIALS","each press spins a dial and its neighbours",64);
+  var n=lock.n, grid=lock.grid, presses=ans||[];
+  var cell=90, ox=(W-n*cell)/2, oy=150;
+  // build press event list (row-major, apply each dial's count)
+  var vals=grid.map(function(r){return r.slice();});
+  var states=[vals.map(function(r){return r.slice();})];
+  var events=[]; // {r,c}
+  for(var r=0;r<n;r++)for(var c=0;c<n;c++){
+    var cnt=(presses[r]&&presses[r][c])||0;
+    for(var k=0;k<cnt;k++){
+      // apply press at (r,c): +1 to plus-neighbourhood mod5
+      var add=function(rr,cc){ if(rr>=0&&rr<n&&cc>=0&&cc<n) vals[rr][cc]=(vals[rr][cc]+1)%5; };
+      add(r,c);add(r-1,c);add(r+1,c);add(r,c-1);add(r,c+1);
+      events.push({r:r,c:c});
+      states.push(vals.map(function(rw){return rw.slice();}));
+    }
+  }
+  panel(ox-30,oy-30,n*cell+60,n*cell+60,"SET EVERY DIAL TO ZERO");
+  var prog=clamp((t-1.5)/(events.length*0.28+1),0,1);
+  var idx=Math.min(states.length-1,Math.floor(prog*(states.length-1)));
+  var cur=states[idx];
+  var ev=events[Math.max(0,idx-1)];
+  for(var r2=0;r2<n;r2++)for(var c2=0;c2<n;c2++){
+    var x=ox+c2*cell, y=oy+r2*cell;
+    var isTarget= ev&&ev.r===r2&&ev.c===c2&&prog<1;
+    // dial body
+    ctx.beginPath(); ctx.arc(x+cell/2,y+cell/2,cell*0.38,0,Math.PI*2);
+    ctx.fillStyle= isTarget? "rgba(255,210,74,0.20)":"rgba(16,20,26,0.9)";
+    ctx.fill();
+    ctx.strokeStyle= isTarget? "#ffd24a":"#2a3a34"; ctx.lineWidth=isTarget?3:1.5;
+    ctx.stroke();
+    // knob notch rotates with value
+    var v=cur[r2][c2];
+    var ang=-Math.PI/2 + v*(Math.PI*2/5);
+    ctx.strokeStyle= isTarget?"#ffd24a":"#4ad9ff"; ctx.lineWidth=3;
+    ctx.beginPath(); ctx.moveTo(x+cell/2,y+cell/2);
+    ctx.lineTo(x+cell/2+Math.cos(ang)*cell*0.3, y+cell/2+Math.sin(ang)*cell*0.3); ctx.stroke();
+    // value
+    ctx.fillStyle= v===0? "#58ff9b":"#e8e6df";
+    ctx.font="bold 22px 'Courier New',monospace"; ctx.textAlign="center";
+    ctx.fillText(String(v),x+cell/2,y+cell*0.86); ctx.textAlign="left";
+  }
+  // press-count overlay (the answer) on the right
+  var ax=ox+n*cell+60;
+  panel(ax-20,oy-30,200,n*cell+60,"PRESS COUNT");
+  ctx.font="16px 'Courier New',monospace";
+  for(var r3=0;r3<n;r3++){
+    var rowStr="";
+    for(var c3=0;c3<n;c3++) rowStr+=((presses[r3]&&presses[r3][c3])||0)+" ";
+    ctx.fillStyle="#8a8a9a"; ctx.fillText(rowStr,ax,oy+30+r3*34);
+  }
+  statusLine(prog<1? "turning dials… "+Math.floor(prog*100)+"%":"ALL DIALS ZERO — UNLOCKED",
+    prog<1?"#4ad9ff":"#58ff9b",ox,oy+n*cell+60);
+  if(prog<1) fireOnce("di_t"+Math.floor(t*6),function(){ sfx("clack"); });
+  if(prog>=1) fireOnce("di_done",function(){ sfx("chime"); });
+}
+
+/* =========================================================================
+   SCENE 4 — PICTURE (nonogram)
+   ========================================================================= */
+function drawPicture(t,lock,ans){
+  bgGrad("#12100a","#0a0906");
+  title("THE PICTURE","a nonogram — the clues hide a shape",64);
+  var rows=lock.rows, cols=lock.cols, sol=ans||[];
+  var n=sol.length||8;
+  var cell=48, gx=300, gy=170;
+  // clue gutters
+  panel(gx-170,gy-10,150,n*cell+20,"ROWS");
+  panel(gx-10,gy-150,n*cell+20,130,"COLUMNS");
+  ctx.font="15px 'Courier New',monospace";
+  for(var r=0;r<n;r++){
+    var clue=(rows[r]||[]).join(" ")||"0";
+    ctx.fillStyle="#8a8a9a"; ctx.textAlign="right";
+    ctx.fillText(clue,gx-32,gy+r*cell+cell/2+5);
+  }
+  for(var c=0;c<n;c++){
+    var cl2=(cols[c]||[]).join(" ")||"0";
+    ctx.fillStyle="#8a8a9a"; ctx.textAlign="center";
+    // vertical-ish: draw stacked
+    var parts=(cols[c]||[]);
+    for(var pi=0;pi<Math.max(1,parts.length);pi++){
+      ctx.fillText(String(parts[parts.length-pi]||0),gx+c*cell+cell/2,gy-20-(pi-1)*18);
+    }
+  }
+  ctx.textAlign="left";
+  // grid + reveal
+  var cellSize=cell;
+  for(var r2=0;r2<n;r2++)for(var c2=0;c2<n;c2++){
+    var x=gx+c2*cellSize, y=gy+r2*cellSize;
+    var row=sol[r2]||"";
+    var filled=row[c2]==="#";
+    var delay=(r2*n+c2)*0.03;
+    var rev=clamp((t-1.5-delay)/0.3,0,1);
+    ctx.strokeStyle="rgba(255,255,255,0.07)"; ctx.strokeRect(x,y,cellSize,cellSize);
+    if(filled&&rev>0){
+      ctx.fillStyle="rgba(255,210,74,"+(0.85*rev)+")";
+      var s=cellSize*0.5*ease(rev);
+      ctx.fillRect(x+(cellSize-s)/2,y+(cellSize-s)/2,s,s);
+    }
+  }
+  var total=n*n;
+  var revealed=Math.floor(clamp((t-1.5)/(total*0.03+0.3),0,1)*total);
+  statusLine(revealed<total? "sketching… "+Math.round(revealed/total*100)+"%":"THE SHAPE IS REVEALED","#ffd24a",gx,gy+n*cell+40);
+  if(revealed>=total) fireOnce("pi_done",function(){ sfx("chime"); });
+  if(revealed>0&&revealed<total) fireOnce("pi_t"+revealed,function(){ sfx("tick"); });
+}
+
+/* =========================================================================
+   SCENE 5 — LASERS
+   ========================================================================= */
+function traceBeam(grid,mirrorMap){
+  var Hh=grid.length,Ww=grid[0].length;
+  var DR=[0,1,0,-1],DC=[1,0,-1,0];
+  var SLASH=[3,2,1,0],BACK=[1,0,3,2];
+  var r=0,c=0,d=0;
+  var pts=[{x:c+0.5,y:r+0.5}];
+  var crystals=[];
+  var visited={};
+  var steps=0;
+  while(steps++<500){
+    if(r<0||r>=Hh||c<0||c>=Ww) break;
+    var ch=grid[r][c];
+    if(ch==="#") break;
+    var key=r*Ww+c;
+    if(mirrorMap[key]){
+      d= mirrorMap[key]==="/" ? SLASH[d] : BACK[d];
+      pts.push({x:c+0.5,y:r+0.5});
+    }
+    if(ch==="*") crystals.push({r:r,c:c});
+    var pk=key*4+d;
+    if(visited[pk]) break;
+    visited[pk]=true;
+    r+=DR[d]; c+=DC[d];
+  }
+  pts.push({x:clamp(c,-0.5,Ww-0.5)+0.5,y:clamp(r,-0.5,Hh-0.5)+0.5});
+  return {pts:pts,crystals:crystals};
+}
+function drawLasers(t,lock,ans){
+  bgGrad("#140a0e","#0a0608");
+  title("THE LASER GRID","bend the beam, catch every crystal",64);
+  var grid=lock.grid, Hh=grid.length,Ww=grid[0].length;
+  var cell=64, ox=(W-Ww*cell)/2, oy=150;
+  var mirrorMap={};
+  var mirrors=ans||[];
+  for(var i=0;i<mirrors.length;i++){ mirrorMap[mirrors[i][0]*Ww+mirrors[i][1]]=mirrors[i][2]; }
+  panel(ox-30,oy-30,Ww*cell+60,Hh*cell+60,"MIRROR ROOM");
+  // grid cells
+  drawCellGrid(grid,ox,oy,cell,function(ch,r,c,x,y,s){
+    if(ch==="#"){ ctx.fillStyle="#2a2c40"; ctx.fillRect(x+2,y+2,s-4,s-4); }
+    else if(ch==="*"){
+      ctx.fillStyle="rgba(74,217,255,0.12)"; ctx.fillRect(x+2,y+2,s-4,s-4);
+    }
+    ctx.strokeStyle="rgba(255,255,255,0.05)"; ctx.strokeRect(x,y,s,s);
+  });
+  // mirrors (animate in)
+  var mRev=clamp((t-0.8)/0.6,0,1);
+  for(var mi=0;mi<mirrors.length;mi++){
+    var m=mirrors[mi], mx=ox+m[1]*cell, my=oy+m[0]*cell;
+    ctx.save();
+    ctx.globalAlpha=mRev;
+    ctx.strokeStyle="#4ad9ff"; ctx.lineWidth=4; ctx.lineCap="round";
+    ctx.beginPath();
+    if(m[2]==="/"){ ctx.moveTo(mx+cell*0.2,my+cell*0.8); ctx.lineTo(mx+cell*0.8,my+cell*0.2); }
+    else { ctx.moveTo(mx+cell*0.2,my+cell*0.2); ctx.lineTo(mx+cell*0.8,my+cell*0.8); }
+    ctx.stroke();
+    ctx.restore();
+  }
+  // beam
+  var beam=traceBeam(grid,mirrorMap);
+  var bRev=easeOut(clamp((t-1.6)/2.2,0,1));
+  // total length
+  var segLens=[],totalLen=0;
+  for(var si=1;si<beam.pts.length;si++){
+    var dx=beam.pts[si].x-beam.pts[si-1].x, dy=beam.pts[si].y-beam.pts[si-1].y;
+    var L=Math.sqrt(dx*dx+dy*dy); segLens.push(L); totalLen+=L;
+  }
+  var drawLen=bRev*totalLen;
+  // draw partial polyline
+  ctx.strokeStyle="rgba(255,59,92,0.9)"; ctx.lineWidth=3; ctx.lineCap="round";
+  ctx.shadowColor="#ff3b5c"; ctx.shadowBlur=12;
+  ctx.beginPath();
+  var acc=0;
+  ctx.moveTo(ox+beam.pts[0].x*cell,oy+beam.pts[0].y*cell);
+  var headX=ox+beam.pts[0].x*cell, headY=oy+beam.pts[0].y*cell;
+  for(var si2=1;si2<beam.pts.length;si2++){
+    var L2=segLens[si2-1];
+    var px=ox+beam.pts[si2].x*cell, py=oy+beam.pts[si2].y*cell;
+    if(acc+L2<=drawLen){
+      ctx.lineTo(px,py); acc+=L2; headX=px; headY=py;
+    } else {
+      var rem=drawLen-acc; if(rem>0){
+        var f=rem/L2; headX=lerp(ox+beam.pts[si2-1].x*cell,px,f); headY=lerp(oy+beam.pts[si2-1].y*cell,py,f);
+        ctx.lineTo(headX,headY);
+      }
+      acc+=L2; break;
+    }
+  }
+  ctx.stroke();
+  // beam head glow
+  ctx.fillStyle="#fff"; ctx.shadowBlur=20; ctx.shadowColor="#ff3b5c";
+  ctx.beginPath(); ctx.arc(headX,headY,5,0,Math.PI*2); ctx.fill();
+  ctx.shadowBlur=0;
+  // crystals light up as beam passes (approx: by index order along path)
+  for(var ci=0;ci<beam.crystals.length;ci++){
+    var cry=beam.crystals[ci];
+    var cxp=ox+cry.c*cell+cell/2, cyp=oy+cry.r*cell+cell/2;
+    // distance along path to this crystal ~ use its segment position
+    var lit = bRev> (ci+1)/(beam.crystals.length+1);
+    ctx.beginPath(); ctx.arc(cxp,cyp,cell*0.22,0,Math.PI*2);
+    ctx.fillStyle= lit? "rgba(74,217,255,0.9)":"rgba(74,217,255,0.25)";
+    ctx.fill();
+    if(lit){ ctx.strokeStyle="#4ad9ff"; ctx.lineWidth=2; ctx.stroke(); }
+  }
+  var caught=0; for(var ci2=0;ci2<beam.crystals.length;ci2++){ if(bRev>(ci2+1)/(beam.crystals.length+1))caught++; }
+  statusLine(caught+" / "+beam.crystals.length+" crystals caught","#4ad9ff",ox,oy+Hh*cell+60);
+  if(bRev<1) fireOnce("la_sweep",function(){ sfx("sweep"); });
+  if(caught===beam.crystals.length&&beam.crystals.length) fireOnce("la_done",function(){ sfx("chime"); });
+}
+
+/* =========================================================================
+   SCENE 6 — GUARDS
+   ========================================================================= */
+function guardSeenCells(grid,cell,next){
+  var Hh=grid.length,Ww=grid[0].length;
+  var out=[cell];
+  if(cell[0]===next[0]&&cell[1]===next[1]) return out;
+  var dr=Math.sign(next[0]-cell[0]), dc=Math.sign(next[1]-cell[1]);
+  for(var i=1;i<=4;i++){
+    var rr2=cell[0]+dr*i, cc2=cell[1]+dc*i;
+    if(rr2<0||rr2>=Hh||cc2<0||cc2>=Ww||grid[rr2][cc2]==="#") break;
+    out.push([rr2,cc2]);
+  }
+  return out;
+}
+function drawGuards(t,lock,ans){
+  bgGrad("#0a0e14","#06080c");
+  title("THE GUARD FLOOR","time your steps with their patrol",64);
+  var grid=lock.grid, guards=lock.guards||[], moves=ans||"";
+  var Hh=grid.length,Ww=grid[0].length;
+  var cell=52, ox=(W-Ww*cell)/2, oy=140;
+  var S=null,E=null;
+  for(var r=0;r<Hh;r++)for(var c=0;c<Ww;c++){ if(grid[r][c]==="S")S=[r,c]; if(grid[r][c]==="E")E=[r,c]; }
+  panel(ox-30,oy-30,Ww*cell+60,Hh*cell+60,"SNEAK PAST");
+  // player path simulation
+  var playerPath=[S.slice()];
+  var pr=S[0],pc=S[1];
+  for(var mi=0;mi<moves.length;mi++){
+    var m=moves[mi];
+    var dr=m==="U"?-1:m==="D"?1:0, dc=m==="L"?-1:m==="R"?1:0;
+    pr+=dr; pc+=dc;
+    playerPath.push([pr,pc]);
+  }
+  var steps=Math.max(1,moves.length);
+  var stepDur=clamp((7.2)/steps,0.18,0.6);
+  var startDelay=1.2;
+  var tt=t-startDelay;
+  var si=clamp(Math.floor(tt/stepDur),0,steps-1);
+  var f= tt>=0? clamp((tt-si*stepDur)/stepDur,0,1):0;
+  // draw grid
+  drawCellGrid(grid,ox,oy,cell,function(ch,r,c,x,y,s){
+    if(ch==="#"){ ctx.fillStyle="#23253a"; ctx.fillRect(x+1,y+1,s-2,s-2); }
+    else { ctx.fillStyle="rgba(255,255,255,0.02)"; ctx.fillRect(x+1,y+1,s-2,s-2); }
+    ctx.strokeStyle="rgba(255,255,255,0.05)"; ctx.strokeRect(x,y,s,s);
+    if(ch==="S"){ ctx.fillStyle="rgba(88,255,155,0.15)"; ctx.fillRect(x+1,y+1,s-2,s-2); }
+    if(ch==="E"){ ctx.fillStyle="rgba(255,210,74,0.20)"; ctx.fillRect(x+1,y+1,s-2,s-2);
+      ctx.fillStyle="#ffd24a"; ctx.font="bold 16px 'Courier New',monospace"; ctx.fillText("E",x+s/2-5,y+s/2+5); }
+  });
+  // guard vision cones + bodies at phase (si+1)
+  var seenNow={};
+  for(var g=0;g<guards.length;g++){
+    var path=guards[g].path, Lg=path.length;
+    var ph=(si+1)%Lg;
+    var cellNow=path[ph], cellNext=path[(ph+1)%Lg];
+    var seen=guardSeenCells(grid,cellNow,cellNext);
+    for(var s2=0;s2<seen.length;s2++) seenNow[seen[s2][0]*Ww+seen[s2][1]]=true;
+  }
+  // draw seen cells
+  for(var k in seenNow){
+    var idx=parseInt(k,10), rr3=Math.floor(idx/Ww), cc3=idx%Ww;
+    ctx.fillStyle="rgba(255,59,92,0.13)";
+    ctx.fillRect(ox+cc3*cell+1,oy+rr3*cell+1,cell-2,cell-2);
+  }
+  // guards
+  for(var g2=0;g2<guards.length;g2++){
+    var path2=guards[g2].path, Lg2=path2.length;
+    var ph2=(si+1)%Lg2;
+    var a=path2[ph2], b=path2[(ph2+1)%Lg2];
+    var gx=ox+lerp(a[1],b[1],f)*cell+cell/2;
+    var gy=oy+lerp(a[0],b[0],f)*cell+cell/2;
+    ctx.beginPath(); ctx.arc(gx,gy,cell*0.3,0,Math.PI*2);
+    ctx.fillStyle="#ff3b5c"; ctx.fill();
+    ctx.strokeStyle="#7a1225"; ctx.lineWidth=2; ctx.stroke();
+    ctx.fillStyle="#fff"; ctx.font="bold 12px 'Courier New',monospace"; ctx.textAlign="center";
+    ctx.fillText("!",gx,gy+4); ctx.textAlign="left";
+  }
+  // player
+  var pa=playerPath[si], pb=playerPath[Math.min(si+1,playerPath.length-1)];
+  var px=ox+lerp(pa[1],pb[1],ease(f))*cell+cell/2;
+  var py=oy+lerp(pa[0],pb[0],ease(f))*cell+cell/2;
+  ctx.beginPath(); ctx.arc(px,py,cell*0.32,0,Math.PI*2);
+  ctx.fillStyle="#58ff9b"; ctx.fill();
+  ctx.strokeStyle="#1d7a4a"; ctx.lineWidth=2; ctx.stroke();
+  statusLine("move "+clamp(si+1,0,moves.length)+" / "+moves.length,"#58ff9b",ox,oy+Hh*cell+60);
+  if(si>=moves.length&&moves.length){ fireOnce("gu_done",function(){ sfx("chime"); }); }
+  if(tt>0&&si<moves.length) fireOnce("gu_step"+si,function(){ sfx("tick"); });
+}
+
+/* =========================================================================
+   SCENE 7 — CRATES (sokoban)
+   ========================================================================= */
+function simCrates(lock,moves){
+  var grid=lock.grid,Hh=grid.length,Ww=grid[0].length;
+  var walls={},targets={},crates={},player=-1;
+  for(var r=0;r<Hh;r++)for(var c=0;c<Ww;c++){
+    var ch=(grid[r]||"")[c]||"#"; var i=r*Ww+c;
+    if(ch==="#")walls[i]=true;
+    if(ch==="."||ch==="*"||ch==="+")targets[i]=true;
+    if(ch==="$"||ch==="*")crates[i]=true;
+    if(ch==="@"||ch==="+")player=i;
+  }
+  var snaps=[{player:player,crates:Object.keys(crates).map(Number)}];
+  for(var mi=0;mi<moves.length;mi++){
+    var m=moves[mi];
+    var dr=m==="U"?-1:m==="D"?1:0, dc=m==="L"?-1:m==="R"?1:0;
+    var pr=Math.floor(player/Ww),pc=player%Ww;
+    var nr=pr+dr,nc=pc+dc;
+    if(nr<0||nr>=Hh||nc<0||nc>=Ww) { snaps.push({player:player,crates:Object.keys(crates).map(Number)}); continue; }
+    var ni=nr*Ww+nc;
+    if(walls[ni]){ snaps.push({player:player,crates:Object.keys(crates).map(Number)}); continue; }
+    var ncrates={};
+    for(var kk in crates) ncrates[kk]=true;
+    if(crates[ni]){
+      var bi=(nr+dr)*Ww+(nc+dc);
+      delete ncrates[ni];
+      if(bi>=0&&bi<Hh*Ww&&!walls[bi]) ncrates[bi]=true;
+    }
+    player=ni;
+    snaps.push({player:player,crates:Object.keys(ncrates).map(Number)});
+  }
+  return {snaps:snaps,walls:walls,targets:targets,W:Ww,H:Hh};
+}
+function drawCrates(t,lock,ans){
+  bgGrad("#10100a","#0a0a06");
+  title("THE CRATE ROOM","push every crate onto a mark",64);
+  var grid=lock.grid, moves=ans||"";
+  var sim=simCrates(lock,moves);
+  var cell=56, ox=(W-sim.W*cell)/2, oy=150;
+  panel(ox-30,oy-30,sim.W*cell+60,sim.H*cell+60,"SOKOBAN");
+  var stepDur=clamp((6.5)/Math.max(1,moves.length),0.12,0.5);
+  var startDelay=1.0;
+  var tt=t-startDelay;
+  var si=clamp(Math.floor(tt/stepDur),0,sim.snaps.length-1);
+  var f= tt>=0? clamp((tt-si*stepDur)/stepDur,0,1):0;
+  // draw board
+  for(var r=0;r<sim.H;r++)for(var c=0;c<sim.W;c++){
+    var i=r*sim.W+c, x=ox+c*cell,y=oy+r*cell;
+    var ch=grid[r][c];
+    if(sim.walls[i]){ ctx.fillStyle="#2a2416"; ctx.fillRect(x+1,y+1,cell-2,cell-2); }
+    else {
+      ctx.fillStyle="rgba(255,255,255,0.02)"; ctx.fillRect(x+1,y+1,cell-2,cell-2);
+      if(sim.targets[i]){ ctx.fillStyle="rgba(255,210,74,0.15)";
+        ctx.beginPath(); ctx.arc(x+cell/2,y+cell/2,cell*0.18,0,Math.PI*2); ctx.fill(); }
+    }
+    ctx.strokeStyle="rgba(255,255,255,0.04)"; ctx.strokeRect(x,y,cell,cell);
+  }
+  // interpolate crates
+  var sA=sim.snaps[si], sB=sim.snaps[Math.min(si+1,sim.snaps.length-1)];
+  var crateSetB={}; for(var cb=0;cb<sB.crates.length;cb++)crateSetB[sB.crates[cb]]=true;
+  var crateSetA={}; for(var ca=0;ca<sA.crates.length;ca++)crateSetA[sA.crates[ca]]=true;
+  var allC={}; for(var kk2 in crateSetA)allC[kk2]=true; for(var kk3 in crateSetB)allC[kk3]=true;
+  for(var key2 in allC){
+    var idx2=parseInt(key2,10);
+    var inA=crateSetA[idx2], inB=crateSetB[idx2];
+    var rr4=Math.floor(idx2/sim.W), cc4=idx2%sim.W;
+    var x2=ox+cc4*cell, y2=oy+rr4*cell;
+    if(inA&&inB){
+      var onT=sim.targets[idx2];
+      ctx.fillStyle=onT?"#58ff9b":"#c98a3d";
+      ctx.fillRect(x2+4,y2+4,cell-8,cell-8);
+      ctx.strokeStyle=onT?"#2a7a4a":"#7a5220"; ctx.lineWidth=2;
+      ctx.strokeRect(x2+4,y2+4,cell-8,cell-8);
+      ctx.beginPath(); ctx.moveTo(x2+4,y2+4); ctx.lineTo(x2+cell-4,y2+cell-4);
+      ctx.moveTo(x2+cell-4,y2+4); ctx.lineTo(x2+4,y2+cell-4); ctx.stroke();
+    } else if(inB&&!inA){
+      // arriving crate: interpolate from A's player push direction — approximate by drawing at B pos fading in
+      ctx.globalAlpha=0.5+0.5*f;
+      ctx.fillStyle="#c98a3d"; ctx.fillRect(x2+4,y2+4,cell-8,cell-8);
+      ctx.globalAlpha=1;
+    }
+  }
+  // player
+  var px2=ox+(sA.player%sim.W)*cell+cell/2, py2=oy+Math.floor(sA.player/sim.W)*cell+cell/2;
+  var px3=ox+(sB.player%sim.W)*cell+cell/2, py3=oy+Math.floor(sB.player/sim.W)*cell+cell/2;
+  var ppx=lerp(px2,px3,ease(f)), ppy=lerp(py2,py3,ease(f));
+  ctx.beginPath(); ctx.arc(ppx,ppy,cell*0.3,0,Math.PI*2);
+  ctx.fillStyle="#4ad9ff"; ctx.fill(); ctx.strokeStyle="#1a5a7a"; ctx.lineWidth=2; ctx.stroke();
+  // count on-target
+  var onCount=0; for(var tc in crateSetB){ if(sim.targets[tc])onCount++; }
+  var totalT=0; for(var tt2 in sim.targets)totalT++;
+  statusLine(onCount+" / "+totalT+" crates placed","#ffd24a",ox,oy+sim.H*cell+60);
+  if(onCount>=totalT&&totalT) fireOnce("cr_done",function(){ sfx("chime"); });
+  if(tt>0&&si<moves.length) fireOnce("cr_step"+si,function(){ sfx("thunk"); });
+}
+
+/* =========================================================================
+   SCENE 8 — LOOT (knapsack)
+   ========================================================================= */
+function drawLoot(t,lock,ans){
+  bgGrad("#12100a","#0a0806");
+  title("THE LOOT ROOM","maximise the gold — weight and volume both matter",64);
+  var items=lock.items||[], pick=ans||[];
+  var pickSet={}; for(var pi=0;pi<pick.length;pi++)pickSet[pick[pi]]=true;
+  var bagX=W-180, bagY=180;
+  // capacity bars
+  var usedW=0,usedV=0,totG=0;
+  for(var i=0;i<items.length;i++){ if(pickSet[i]){usedW+=items[i].w;usedV+=items[i].v;totG+=items[i].gold;} }
+  var prog=clamp((t-1.2)/(items.length*0.5+1),0,1);
+  var decided=Math.floor(prog*items.length);
+  panel(80,120,300,120,"CAPACITY");
+  ctx.font="13px 'Courier New',monospace";
+  ctx.fillStyle="#8a8a9a"; ctx.fillText("WEIGHT  "+usedW+" / "+lock.weight,100,160);
+  ctx.fillStyle="#222"; ctx.fillRect(100,170,260,12);
+  ctx.fillStyle="#4ad9ff"; ctx.fillRect(100,170,260*clamp(usedW/lock.weight,0,1),12);
+  ctx.fillStyle="#8a8a9a"; ctx.fillText("VOLUME  "+usedV+" / "+lock.volume,100,200);
+  ctx.fillStyle="#222"; ctx.fillRect(100,210,260,12);
+  ctx.fillStyle="#4ad9ff"; ctx.fillRect(100,210,260*clamp(usedV/lock.volume,0,1),12);
+  // item list
+  var lx=90, ly=300;
+  panel(lx-20,ly-40,560,items.length*44+40,"ITEMS — decide what's worth the space");
+  for(var it=0;it<items.length;it++){
+    var y=ly+it*44;
+    var chosen=pickSet[it]&&prog> (it+1)/(items.length+1);
+    var isNext= (!chosen&&prog<=(it+1)/(items.length+1)&&it===Math.floor(prog*items.length));
+    ctx.fillStyle= chosen? "rgba(255,210,74,0.12)":"rgba(255,255,255,0.02)";
+    ctx.fillRect(lx,y,540,38);
+    ctx.fillStyle= chosen?"#ffd24a":"#9a9aac";
+    ctx.font="14px 'Courier New',monospace";
+    ctx.fillText("item "+it+"   w:"+items[it].w+"  v:"+items[it].v+"  gold:"+items[it].gold,lx+12,y+24);
+    if(chosen){
+      ctx.fillStyle="#58ff9b"; ctx.fillText("TAKE",lx+470,y+24);
+    }
+  }
+  // bag + flying coins
+  ctx.beginPath();
+  ctx.moveTo(bagX,bagY);
+  ctx.bezierCurveTo(bagX-60,bagY+40,bagX-50,bagY+140,bagX+40,bagY+140);
+  ctx.bezierCurveTo(bagX+130,bagY+140,bagX+120,bagY+40,bagX+80,bagY);
+  ctx.closePath();
+  ctx.fillStyle="#3a2a1a"; ctx.fill(); ctx.strokeStyle="#7a5a30"; ctx.lineWidth=3; ctx.stroke();
+  ctx.fillStyle="#ffd24a"; ctx.font="bold 20px 'Courier New',monospace"; ctx.textAlign="center";
+  ctx.fillText(totG+" g",bagX+40,bagY+80); ctx.textAlign="left";
+  // flying gold for each chosen item as it gets decided
+  var decidedCount=Math.min(pick.length,Math.floor(prog*(pick.length+1)));
+  for(var fc=0;fc<decidedCount;fc++){
+    var ft=frac(t*0.7+fc*0.31);
+    var fx=lerp(lx+200,bagX+40,ft), fy=lerp(ly+fc*40,bagY+60,ft)-Math.sin(ft*Math.PI)*60;
+    ctx.fillStyle="#ffd24a"; ctx.beginPath(); ctx.arc(fx,fy,6,0,Math.PI*2); ctx.fill();
+  }
+  statusLine("gold secured: "+totG,"#ffd24a",lx,ly+items.length*44+30);
+  if(prog>=1) fireOnce("lo_done",function(){ sfx("coin"); chord([523,659,784,1046],0.4,"triangle",0.1); });
+  if(prog<1) fireOnce("lo_t"+Math.floor(t*3),function(){ sfx("tick"); });
+}
+
+/* =========================================================================
+   SCENE 9 — THE VAULT (finale)
+   ========================================================================= */
+function drawVault(t){
+  bgGrad("#0a0a14","#05050a");
+  var open=ease(clamp((t-1.5)/4,0,1)); // door opening progress
+  var cx=W/2, cy=H/2+20, R=170;
+  // gold glow behind
+  var glow=ctx.createRadialGradient(cx,cy,10,cx,cy,R+120);
+  glow.addColorStop(0,"rgba(255,210,74,"+(0.35*open)+")");
+  glow.addColorStop(1,"rgba(255,210,74,0)");
+  ctx.fillStyle=glow; ctx.fillRect(0,0,W,H);
+  // gold pile revealed
+  if(open>0.2){
+    ctx.save(); ctx.globalAlpha=clamp((open-0.2)/0.5,0,1);
+    for(var i=0;i<40;i++){
+      var gx=cx-120+hash(i)*240, gy=cy+40+hash(i*3)*60;
+      ctx.fillStyle= hash(i*7)>0.5?"#ffd24a":"#f5a623";
+      ctx.beginPath(); ctx.ellipse(gx,gy,10,6,hash(i)*3,0,Math.PI*2); ctx.fill();
+    }
+    // sparkles
+    for(var s=0;s<12;s++){
+      var sx=cx-100+hash(s*11)*200, sy=cy-20+hash(s*13)*100;
+      var tw=0.5+0.5*Math.sin(t*4+s);
+      ctx.fillStyle="rgba(255,255,255,"+(0.6*tw)+")";
+      ctx.fillRect(sx,sy,2,2);
+    }
+    ctx.restore();
+  }
+  // vault door (slides/rotates open)
+  ctx.save();
+  ctx.translate(cx,cy);
+  var doorOpen=open;
+  ctx.scale(1-doorOpen*0.85,1); // squeeze horizontally as it swings
+  ctx.rotate(doorOpen*0.15);
+  // door body
+  var dg=ctx.createRadialGradient(0,0,20,0,0,R);
+  dg.addColorStop(0,"#3a3a4a"); dg.addColorStop(1,"#1a1a26");
+  ctx.beginPath(); ctx.arc(0,0,R,0,Math.PI*2); ctx.fillStyle=dg; ctx.fill();
+  ctx.strokeStyle="#4a4a5e"; ctx.lineWidth=8; ctx.stroke();
+  // spokes + dial
+  ctx.strokeStyle="#5a5a70"; ctx.lineWidth=6;
+  for(var sp=0;sp<6;sp++){
+    var a2=sp*Math.PI/3 + doorOpen*2;
+    ctx.beginPath(); ctx.moveTo(Math.cos(a2)*30,Math.sin(a2)*30);
+    ctx.lineTo(Math.cos(a2)*(R-20),Math.sin(a2)*(R-20)); ctx.stroke();
+  }
+  ctx.beginPath(); ctx.arc(0,0,34,0,Math.PI*2); ctx.fillStyle="#2a2a3a"; ctx.fill();
+  ctx.strokeStyle="#ffd24a"; ctx.lineWidth=3; ctx.stroke();
+  ctx.restore();
+  // text
+  ctx.textAlign="center";
+  ctx.fillStyle="#ffd24a"; ctx.font="bold 40px 'Courier New',monospace";
+  var ta=clamp((t-4)/1.5,0,1);
+  ctx.globalAlpha=ta;
+  ctx.fillText("THE VAULT IS OPEN",W/2,90);
+  ctx.fillStyle="#e8e6df"; ctx.font="16px 'Courier New',monospace";
+  ctx.fillText("eight locks cracked · the gold is ours · fade to black",W/2,120);
+  ctx.globalAlpha=1; ctx.textAlign="left";
+  if(open<0.1) fireOnce("va_rumble",function(){ sfx("rumble"); });
+  if(open>=1) fireOnce("va_open",function(){ sfx("chime"); chord([392,523,659,784],0.8,"sine",0.12); });
+  if(t>1.5&&t<5) fireOnce("va_tick"+Math.floor(t*2),function(){ sfx("clack"); });
+  // end fade
+  if(t>7){
+    ctx.fillStyle="rgba(0,0,0,"+clamp((t-7)/2,0,1)+")";
+    ctx.fillRect(0,0,W,H);
+  }
+}
+
+/* ---- scene dispatch ---- */
+function renderScene(idx,t){
+  switch(idx){
+    case 0: drawIntro(t); break;
+    case 1: drawKeypad(t,LOCKS[0],answers[1]); break;
+    case 2: drawCipher(t,LOCKS[1],answers[2]); break;
+    case 3: drawDials(t,LOCKS[2],answers[3]); break;
+    case 4: drawPicture(t,LOCKS[3],answers[4]); break;
+    case 5: drawLasers(t,LOCKS[4],answers[5]); break;
+    case 6: drawGuards(t,LOCKS[5],answers[6]); break;
+    case 7: drawCrates(t,LOCKS[6],answers[7]); break;
+    case 8: drawLoot(t,LOCKS[7],answers[8]); break;
+    case 9: drawVault(t); break;
+  }
+}
+function onSceneEnter(idx){
+  fired={};
+  // solve the lock for real when entering a lock scene
+  if(idx>=1&&idx<=8){
+    var lock=LOCKS[idx-1];
+    var type=lock.type;
+    fireOnce("solve_"+idx,function(){
+      var t0=(window.performance&&performance.now)?performance.now():Date.now();
+      var ans=crack(lock);
+      var dt=((window.performance&&performance.now)?performance.now():Date.now())-t0;
+      answers[idx]=ans;
+      solved++;
+      var el=document.getElementById("solvedCount"); if(el) el.textContent=solved+"/8";
+      if(window.console&&console.log) console.log("[film] cracked "+type+" in "+dt.toFixed(1)+"ms ->",ans);
+      sfx("ui");
+    });
+  }
+}
+
+/* ---- HUD ---- */
+function fmt(s){ s=Math.max(0,Math.floor(s)); var m=Math.floor(s/60),ss=s%60; return (m<10?"0":"")+m+":"+(ss<10?"0":"")+ss; }
+function drawHUD(){
+  // letterbox bars
+  ctx.fillStyle="#000";
+  ctx.fillRect(0,0,W,26); ctx.fillRect(0,H-26,W,26);
+  // vignette + grain
+  vignette();
+  grain(0.05);
+  // scene label + timecode top-left
+  ctx.fillStyle="rgba(255,210,74,0.7)"; ctx.font="12px 'Courier New',monospace";
+  ctx.fillText("REEL 01 · "+SCENES[sceneAt(filmTime)].name,16,17);
+  ctx.textAlign="right";
+  ctx.fillText(fmt(filmTime)+" / "+fmt(TOTAL),W-16,17);
+  ctx.textAlign="left";
+  // progress bar bottom
+  ctx.fillStyle="rgba(255,255,255,0.10)";
+  ctx.fillRect(16,H-16,W-32,3);
+  ctx.fillStyle="#ffd24a";
+  ctx.fillRect(16,H-16,(W-32)*clamp(filmTime/TOTAL,0,1),3);
+}
+
+/* ---- main loop ---- */
+function tick(ts){
+  if(lastTs==null)lastTs=ts;
+  var dt=Math.min(0.05,(ts-lastTs)/1000); lastTs=ts;
+  if(playing&&!ended){
+    filmTime+=dt;
+    if(filmTime>=TOTAL){ filmTime=TOTAL; ended=true; playing=false; updatePlayBtn(); }
+  }
+  var idx=sceneAt(filmTime);
+  if(idx!==curScene){ curScene=idx; onSceneEnter(idx); }
+  ctx.clearRect(0,0,W,H);
+  renderScene(idx,filmTime-CUM[idx]);
+  drawHUD();
+  // DOM hud
+  var sl=document.getElementById("sceneLabel"); if(sl)sl.textContent=SCENES[idx].name;
+  var bf=document.getElementById("barfill"); if(bf)bf.style.width=(clamp(filmTime/TOTAL,0,1)*100)+"%";
+  var tl=document.getElementById("timeLabel"); if(tl)tl.textContent=fmt(filmTime)+" / "+fmt(TOTAL);
+  requestAnimationFrame(tick);
+}
+
+/* ---- controls ---- */
+function updatePlayBtn(){
+  var b=document.getElementById("playBtn");
+  if(!b)return;
+  if(ended) b.innerHTML="&#8635; Replay";
+  else b.innerHTML= playing? "&#10074;&#10074; Pause" : "&#9654; Play";
+}
+function startFilm(){
+  initAudio(); resumeAudio();
+  var ov=document.getElementById("startOverlay"); if(ov)ov.classList.add("hidden");
+  playing=true; ended=false; updatePlayBtn();
+  sfx("ui");
+}
+document.getElementById("startOverlay").addEventListener("click",startFilm);
+document.getElementById("playBtn").addEventListener("click",function(){
+  initAudio(); resumeAudio();
+  var ov=document.getElementById("startOverlay");
+  if(ov&&!ov.classList.contains("hidden")){ startFilm(); return; }
+  if(ended){ // replay
+    filmTime=0; curScene=-1; ended=false; solved=0; answers=new Array(LOCKS.length+2).fill(null);
+    var el=document.getElementById("solvedCount"); if(el)el.textContent="0/8";
+    playing=true;
+  } else playing=!playing;
+  updatePlayBtn(); sfx("ui");
+});
+document.getElementById("skipBtn").addEventListener("click",function(){
+  initAudio(); resumeAudio();
+  var idx=sceneAt(filmTime);
+  if(idx<SCENES.length-1){ filmTime=CUM[idx+1]; }
+  else { filmTime=TOTAL; ended=true; playing=false; }
+  curScene=-1; updatePlayBtn(); sfx("ui");
+});
+document.getElementById("restartBtn").addEventListener("click",function(){
+  initAudio(); resumeAudio();
+  filmTime=0; curScene=-1; ended=false; solved=0; playing=true;
+  answers=new Array(LOCKS.length+2).fill(null);
+  var el=document.getElementById("solvedCount"); if(el)el.textContent="0/8";
+  updatePlayBtn(); sfx("ui");
+});
+document.getElementById("muteBtn").addEventListener("click",function(){
+  muted=!muted;
+  if(master&&actx){ master.gain.setTargetAtTime(muted?0:0.5,actx.currentTime,0.02); }
+  this.innerHTML= muted? "&#128263; Sound: Off" : "&#128266; Sound: On";
+});
+
+/* ---- boot ---- */
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

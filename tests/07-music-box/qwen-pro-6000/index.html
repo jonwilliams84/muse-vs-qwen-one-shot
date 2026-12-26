@@ -1,0 +1,599 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Music Box</title>
+<style>
+  :root{
+    --bg:#0c1018; --panel:#131a28; --ink:#e9eef8; --dim:#8b96ad;
+    --lead:#3fe0c5; --bass:#ffb454; --kick:#ff6b7a; --snare:#b48cff; --hat:#79c98f;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:radial-gradient(1200px 700px at 50% -10%, #17203a 0%, var(--bg) 60%);
+    color:var(--ink);
+    font:14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    min-height:100vh; display:flex; align-items:center; justify-content:center; padding:18px;
+  }
+  .wrap{width:min(1080px, 100%)}
+  header{display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin:0 2px 10px}
+  h1{font-size:19px; margin:0; letter-spacing:.4px; font-weight:650}
+  h1 .sub{color:var(--dim); font-weight:400; font-size:12.5px; margin-left:10px; letter-spacing:.2px}
+  #pos{color:var(--dim); font-variant-numeric:tabular-nums; font-size:13px}
+  .panel{background:var(--panel); border:1px solid #223052; border-radius:14px; padding:12px;
+         box-shadow:0 18px 50px rgba(0,0,0,.45)}
+  #roll{display:block; width:100%; border-radius:8px; background:#0d1322}
+  .controls{display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:12px}
+  button{
+    font:inherit; color:var(--ink); background:#1b2438; border:1px solid #2c3a5e;
+    border-radius:999px; padding:7px 14px; cursor:pointer;
+    transition:background .12s, border-color .12s, opacity .12s, transform .05s;
+  }
+  button:hover{background:#233052}
+  button:active{transform:translateY(1px)}
+  button:focus-visible{outline:2px solid #6ea8ff; outline-offset:2px}
+  #play{background:#2557d6; border-color:#3d6ff0; font-weight:650; min-width:96px}
+  #play:hover{background:#2e63ea}
+  .mute{display:inline-flex; align-items:center; gap:7px}
+  .mute .dot{width:9px; height:9px; border-radius:50%; background:var(--c); box-shadow:0 0 6px var(--c)}
+  .mute[aria-pressed="true"]{opacity:.42; text-decoration:line-through}
+  .mute[aria-pressed="true"] .dot{background:#5a6274; box-shadow:none}
+  .hint{color:var(--dim); font-size:12px; margin:10px 2px 0}
+  kbd{background:#1b2438; border:1px solid #2c3a5e; border-bottom-width:2px; border-radius:5px;
+      padding:1px 6px; font:11.5px ui-monospace, monospace}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Music Box<span class="sub">120 BPM &middot; 4/4 &middot; 8 bars &middot; 16 s loop</span></h1>
+    <div id="pos">&mdash;</div>
+  </header>
+  <div class="panel">
+    <canvas id="roll" aria-label="Piano roll of the tune: lead, bass and drums"></canvas>
+    <div class="controls">
+      <button id="play" type="button" aria-pressed="false">Play</button>
+      <span id="mutes" role="group" aria-label="Mute parts"></span>
+    </div>
+    <p class="hint"><kbd>Space</kbd> play / stop &mdash; Play always starts from bar&nbsp;1 and the tune loops seamlessly.
+       Mute buttons work while it plays.</p>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* ============================================================
+   Music Box — one file, plain JS + Web Audio, no assets.
+   120 BPM, 4/4, 8 bars = 16 s exactly. A4 = 440 Hz, 12-TET.
+   Parts: lead, bass, kick, snare, hat.
+   ============================================================ */
+
+const PARTS = ['lead', 'bass', 'kick', 'snare', 'hat'];
+const BPM = 120, BEAT = 60 / BPM;          // 0.5 s per beat
+const BAR = BEAT * 4;                       // 2 s per bar
+const BARS = 8;
+const DUR = BARS * BAR;                     // 16 s
+const MASTER = 0.55;                        // pre-limiter trim
+
+/* ---------- part levels (post-trim peaks stay under the limiter knee) ---------- */
+const LEVEL = { lead: 0.66, bass: 0.36, kick: 0.60, snare: 0.34, hat: 0.16 };
+const PART_COLOR = { lead: '#3fe0c5', bass: '#ffb454', kick: '#ff6b7a', snare: '#b48cff', hat: '#79c98f' };
+const PART_NAME  = { lead: 'Lead', bass: 'Bass', kick: 'Kick', snare: 'Snare', hat: 'Hat' };
+
+/* ---------- the tune ---------- */
+const LEAD_BARS = [
+  'E5:1 G5:0.5 A5:0.5 B5:1 A5:1',
+  'G5:1.5 E5:0.5 D5:1 R:1',
+  'C5:1 E5:0.5 G5:0.5 A5:1 G5:1',
+  'F#5:2 D5:1 R:1',
+  'E5:1 G5:0.5 A5:0.5 B5:1 D6:1',
+  'C6:1.5 B5:0.5 A5:1 R:1',
+  'G5:0.5 A5:0.5 B5:1 F#5:1 D5:1',
+  'E5:3 R:1'
+];
+const BASS_BARS = [
+  'E2 E2 B2 E2',
+  'G2 G2 D3 G2',
+  'C3 C3 G2 C3',
+  'D3 D3 A2 D3',
+  'E2 E2 B2 E2',
+  'A2 A2 E3 A2',
+  'G2 G2 D3 D3',
+  'E2 B2 E2 R'
+];
+const DRUM_BARS = 8; // kick 1&3, snare 2&4, closed hat every half beat, every bar
+
+const SEMI = { C: 0, 'C#': 1, D: 2, 'D#': 3, E: 4, F: 5, 'F#': 6, G: 7, 'G#': 8, A: 9, 'A#': 10, B: 11 };
+function freqOf(name) {
+  const m = /^([A-G]#?)(-?\d)$/.exec(name);
+  if (!m) return 0;
+  const midi = 12 * (parseInt(m[2], 10) + 1) + SEMI[m[1]];
+  return 440 * Math.pow(2, (midi - 69) / 12);
+}
+
+/* ---------- build the event list (sorted by time) ---------- */
+function buildEvents() {
+  const ev = [];
+  let t = 0;
+  for (const bar of LEAD_BARS) {
+    for (const tok of bar.trim().split(/\s+/)) {
+      const [name, beats] = tok.split(':');
+      const d = parseFloat(beats) * BEAT;
+      if (name !== 'R') ev.push({ part: 'lead', t, dur: d, freq: freqOf(name), label: name });
+      t += d;
+    }
+  }
+  t = 0;
+  for (const bar of BASS_BARS) {
+    for (const tok of bar.trim().split(/\s+/)) {
+      const d = BEAT;
+      if (tok !== 'R') ev.push({ part: 'bass', t, dur: d, freq: freqOf(tok), label: tok });
+      t += d;
+    }
+  }
+  for (let b = 0; b < DRUM_BARS; b++) {
+    const bt = b * BAR;
+    ev.push({ part: 'kick', t: bt,        dur: 0.30 });
+    ev.push({ part: 'kick', t: bt + BAR / 2, dur: 0.30 });
+    ev.push({ part: 'snare', t: bt + BEAT,     dur: 0.15 });
+    ev.push({ part: 'snare', t: bt + 3 * BEAT, dur: 0.15 });
+    for (let k = 0; k < 8; k++) ev.push({ part: 'hat', t: bt + k * BEAT / 2, dur: 0.055 });
+  }
+  ev.sort((a, b) => a.t - b.t || PARTS.indexOf(a.part) - PARTS.indexOf(b.part));
+  return ev;
+}
+const EVENTS = buildEvents();
+
+/* ---------- audio kit: buses, limiter, waves, noise (built per context) ---------- */
+function makeNoise(ctx) {
+  const len = Math.floor(ctx.sampleRate * 2);
+  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  return buf;
+}
+function makeWaves(ctx) {
+  // Lead: bright music-box/bell stack of harmonics.
+  const li = [0, 1, 0.38, 0.17, 0.08, 0.045];
+  const lr = li.map(() => 0);
+  const lead = ctx.createPeriodicWave(lr, li, { disableNormalization: false });
+  // Bass: warm low harmonics (softened further by a lowpass).
+  const bi = [0, 1, 0.32, 0.11];
+  const br = bi.map(() => 0);
+  const bass = ctx.createPeriodicWave(br, bi, { disableNormalization: false });
+  return { lead, bass };
+}
+/* Soft limiter: exact identity below |x| = 0.6, smooth saturation above,
+   output capped at ~0.90 for any input — the mix can never clip. */
+function makeLimiterCurve() {
+  const N = 4096, c = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    const x = (i / (N - 1)) * 2 - 1;
+    const a = Math.abs(x);
+    let y;
+    if (a <= 0.6) y = x;
+    else { const u = (a - 0.6) / 0.38; y = Math.sign(x) * (0.6 + 0.38 * Math.tanh(u)); }
+    c[i] = y;
+  }
+  return c;
+}
+function buildKit(ctx, partFilter) {
+  const master = ctx.createGain();
+  master.gain.value = MASTER;
+  const limiter = ctx.createWaveShaper();
+  limiter.curve = makeLimiterCurve();
+  limiter.oversample = '4x';
+  master.connect(limiter);
+  limiter.connect(ctx.destination);
+  const buses = {};
+  for (const p of partFilter) {
+    const g = ctx.createGain();
+    g.gain.value = LEVEL[p];
+    g.connect(master);
+    buses[p] = g;
+  }
+  return { master, buses, noise: makeNoise(ctx), waves: makeWaves(ctx) };
+}
+
+/* ---------- voices: the five instruments ---------- */
+function spawnVoice(ctx, kit, ev, t) {
+  const dest = kit.buses[ev.part];
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t);          // start from silence: no click
+  g.connect(dest);
+  const stopAt = t + ev.dur + 0.03;
+  const oscs = [];
+
+  if (ev.part === 'lead') {
+    const o = ctx.createOscillator();
+    o.setPeriodicWave(kit.waves.lead);
+    o.frequency.setValueAtTime(ev.freq, t);
+    const p = g.gain;
+    p.setValueAtTime(0.0001, t);
+    p.exponentialRampToValueAtTime(0.85, t + 0.004);            // fast soft strike
+    p.exponentialRampToValueAtTime(0.30, t + ev.dur * 0.55);    // bell decay
+    p.exponentialRampToValueAtTime(0.0001, t + ev.dur);         // ends with the note
+    o.connect(g); o.start(t); o.stop(stopAt); oscs.push(o);
+
+  } else if (ev.part === 'bass') {
+    const o = ctx.createOscillator();
+    o.setPeriodicWave(kit.waves.bass);
+    o.frequency.setValueAtTime(ev.freq, t);
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass'; f.frequency.value = 420; f.Q.value = 0.6;
+    const p = g.gain;
+    p.setValueAtTime(0.0001, t);
+    p.exponentialRampToValueAtTime(0.9, t + 0.012);
+    p.setValueAtTime(0.9, t + Math.max(0.012, ev.dur - 0.06));
+    p.exponentialRampToValueAtTime(0.0001, t + ev.dur);
+    o.connect(f); f.connect(g); o.start(t); o.stop(stopAt); oscs.push(o);
+
+  } else if (ev.part === 'kick') {
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(165, t);
+    o.frequency.exponentialRampToValueAtTime(46, t + 0.09);     // pitch drop = thump
+    const p = g.gain;
+    p.setValueAtTime(0.0001, t);
+    p.exponentialRampToValueAtTime(0.88, t + 0.004);
+    p.exponentialRampToValueAtTime(0.0001, t + 0.30);
+    o.connect(g); o.start(t); o.stop(t + 0.33); oscs.push(o);
+
+  } else if (ev.part === 'snare') {
+    const n = ctx.createBufferSource();
+    n.buffer = kit.noise;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass'; bp.frequency.value = 1800; bp.Q.value = 0.8;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.0001, t);
+    ng.gain.exponentialRampToValueAtTime(0.9, t + 0.002);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+    n.connect(bp); bp.connect(ng); ng.connect(g);
+    n.start(t, Math.random() * 1.5); n.stop(t + 0.16); oscs.push(n);
+    const o = ctx.createOscillator();                            // tonal body
+    o.type = 'triangle'; o.frequency.setValueAtTime(210, t);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.0001, t);
+    og.gain.exponentialRampToValueAtTime(0.5, t + 0.002);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+    o.connect(og); og.connect(g); o.start(t); o.stop(t + 0.11); oscs.push(o);
+    g.gain.setValueAtTime(1, t);                                 // body envs live downstream
+
+  } else if (ev.part === 'hat') {
+    const n = ctx.createBufferSource();
+    n.buffer = kit.noise;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass'; hp.frequency.value = 7500;
+    n.connect(hp); hp.connect(g);
+    const p = g.gain;
+    p.setValueAtTime(0.0001, t);
+    p.exponentialRampToValueAtTime(0.8, t + 0.0015);
+    p.exponentialRampToValueAtTime(0.0001, t + 0.05);            // closed hat: very short
+    n.start(t, Math.random() * 1.5); n.stop(t + 0.06); oscs.push(n);
+  }
+  return oscs;
+}
+
+/* ============================================================
+   Live playback — lookahead scheduler on the audio clock, so
+   loops are sample-accurate and gapless.
+   ============================================================ */
+let ctx = null, kit = null, playing = false;
+let startTime = 0, loopBase = 0, evIdx = 0, schedTimer = null;
+const activeVoices = new Set();
+const muted = { lead: false, bass: false, kick: false, snare: false, hat: false };
+
+const AHEAD = 1.5;    // schedule this far ahead (survives background-tab throttling)
+const TICK = 30;      // ms between scheduler ticks
+
+function ensureCtx() {
+  if (!ctx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    ctx = new AC();
+  }
+  return ctx;
+}
+
+function scheduleTick() {
+  if (!playing) return;
+  const now = ctx.currentTime;
+  // roll into the next pass whenever the current one is nearly done
+  while (startTime + loopBase + DUR <= now + AHEAD) { loopBase += DUR; evIdx = 0; }
+  while (evIdx < EVENTS.length) {
+    const ev = EVENTS[evIdx];
+    const t = startTime + loopBase + ev.t;
+    if (t > now + AHEAD) break;
+    if (t < now - 0.1) { evIdx++; continue; }   // drop hopelessly late notes, never burst
+    const oscs = spawnVoice(ctx, kit, ev, Math.max(t, now + 0.003));
+    for (const o of oscs) {
+      activeVoices.add(o);
+      o.onended = () => activeVoices.delete(o);
+    }
+    evIdx++;
+  }
+}
+
+let lastToggle = -1e12;
+function togglePlay() {
+  const n = performance.now();
+  if (n - lastToggle < 80) return;   // coalesce double-fires (button + space)
+  lastToggle = n;
+  if (playing) stopPlayback(); else startPlayback();
+}
+
+let starting = false;
+async function startPlayback() {
+  if (starting) return;                 // never two start-ups in flight
+  starting = true;
+  try {
+    ensureCtx();
+    try { await ctx.resume(); } catch (e) {}
+    if (schedTimer) { clearInterval(schedTimer); schedTimer = null; }
+    if (kit) { try { kit.master.disconnect(); } catch (e) {} }
+    kit = buildKit(ctx, PARTS);
+    for (const p of PARTS) kit.buses[p].gain.value = muted[p] ? 0 : LEVEL[p];
+    startTime = ctx.currentTime + 0.12;   // small lead-in, always from bar 1
+    loopBase = 0; evIdx = 0;
+    playing = true;
+    updatePlayUI();
+    scheduleTick();
+    schedTimer = setInterval(scheduleTick, TICK);
+  } finally { starting = false; }
+}
+
+function stopPlayback() {
+  if (!playing || !ctx) return;
+  playing = false;
+  if (schedTimer) { clearInterval(schedTimer); schedTimer = null; }
+  const now = ctx.currentTime;
+  const m = kit.master.gain;
+  try {
+    if (m.cancelAndHoldAtTime) m.cancelAndHoldAtTime(now);
+    else { m.cancelScheduledValues(now); m.setValueAtTime(m.value, now); }
+    m.linearRampToValueAtTime(0, now + 0.02);   // fade out: no click on stop
+  } catch (e) {}
+  for (const o of Array.from(activeVoices)) { try { o.stop(now + 0.05); } catch (e) {} }
+  activeVoices.clear();
+  updatePlayUI();
+}
+
+/* ---------- mutes (live, and they work mid-playback) ---------- */
+function setMute(p, on) {
+  muted[p] = on;
+  if (kit && kit.buses[p]) {
+    const now = ctx ? ctx.currentTime : 0;
+    const g = kit.buses[p].gain;
+    try {
+      g.cancelScheduledValues(now);
+      g.setValueAtTime(g.value, now);
+      g.linearRampToValueAtTime(on ? 0 : LEVEL[p], now + 0.025);
+    } catch (e) { g.value = on ? 0 : LEVEL[p]; }
+  }
+  const btn = document.getElementById('mute-' + p);
+  if (btn) btn.setAttribute('aria-pressed', String(on));
+}
+
+/* ============================================================
+   Piano-roll screen (canvas): 8 bars across, lead & bass rows
+   in their own colours, kick/snare/hat rows underneath.
+   ============================================================ */
+const canvas = document.getElementById('roll');
+const cctx = canvas.getContext('2d');
+const posEl = document.getElementById('pos');
+
+const ROW_H = 16, TOP = 34, PAD_R = 10, GUTTER = 54;
+const LEAD_PITCHES = ['D6', 'C6', 'B5', 'A5', 'G5', 'F#5', 'E5', 'D5', 'C5']; // top -> bottom
+const BASS_PITCHES = ['E3', 'D3', 'C3', 'B2', 'A2', 'G2', 'E2'];
+const rowY = {};
+(function layout() {
+  let y = TOP;
+  for (const p of LEAD_PITCHES) { rowY['L:' + p] = y; y += ROW_H; }
+  y += 16; // separator gap between lead and bass sections
+  for (const p of BASS_PITCHES) { rowY['B:' + p] = y; y += ROW_H; }
+  y += 16;
+  rowY['D:kick'] = y;  y += ROW_H;
+  rowY['D:snare'] = y; y += ROW_H;
+  rowY['D:hat'] = y;   y += ROW_H;
+})();
+const ROLL_H = y_total();
+function y_total() { return rowY['D:hat'] + ROW_H + 10; }
+
+function resizeCanvas() {
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth || canvas.parentElement.clientWidth - 24;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(ROLL_H * dpr);
+  canvas.style.height = ROLL_H + 'px';
+  cctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+window.addEventListener('resize', () => { resizeCanvas(); draw(); });
+
+function hexToRgb(h) {
+  return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+}
+function mix(h, target, k) { // k=0 -> colour, k=1 -> target
+  const [r, g, b] = hexToRgb(h), [tr, tg, tb] = hexToRgb(target);
+  return 'rgb(' + Math.round(r + (tr - r) * k) + ',' + Math.round(g + (tg - g) * k) + ',' + Math.round(b + (tb - b) * k) + ')';
+}
+function rr(x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  cctx.beginPath();
+  cctx.moveTo(x + r, y);
+  cctx.arcTo(x + w, y, x + w, y + h, r);
+  cctx.arcTo(x + w, y + h, x, y + h, r);
+  cctx.arcTo(x, y + h, x, y, r);
+  cctx.arcTo(x, y, x + w, y, r);
+  cctx.closePath();
+}
+
+function currentPos() {
+  if (!playing || !ctx) return -1;
+  if (ctx.currentTime < startTime) return 0;   // lead-in: hold at bar 1
+  const p = (ctx.currentTime - startTime) % DUR;
+  return p < 0 ? p + DUR : p;
+}
+
+function draw() {
+  const w = canvas.clientWidth || 800;
+  const x0 = GUTTER, x1 = w - PAD_R;
+  const X = t => x0 + (t / DUR) * (x1 - x0);
+  cctx.clearRect(0, 0, w, ROLL_H);
+
+  const pos = currentPos();
+
+  // bar bands + grid
+  for (let b = 0; b < BARS; b++) {
+    if (b % 2 === 1) {
+      cctx.fillStyle = 'rgba(255,255,255,0.022)';
+      cctx.fillRect(X(b * BAR), TOP - 6, X((b + 1) * BAR) - X(b * BAR), ROLL_H - TOP - 2);
+    }
+    cctx.fillStyle = '#8b96ad';
+    cctx.font = '11px system-ui, sans-serif';
+    cctx.textAlign = 'left'; cctx.textBaseline = 'alphabetic';
+    cctx.fillText('Bar ' + (b + 1), X(b * BAR) + 4, 16);
+  }
+  cctx.strokeStyle = 'rgba(255,255,255,0.055)';
+  cctx.lineWidth = 1;
+  for (let i = 0; i <= BARS * 4; i++) {           // beat lines
+    const x = Math.round(X(i * BEAT)) + 0.5;
+    cctx.beginPath(); cctx.moveTo(x, TOP - 4); cctx.lineTo(x, ROLL_H - 6); cctx.stroke();
+  }
+  cctx.strokeStyle = 'rgba(255,255,255,0.16)';
+  for (let b = 0; b <= BARS; b++) {               // bar lines
+    const x = Math.round(X(b * BAR)) + 0.5;
+    cctx.beginPath(); cctx.moveTo(x, TOP - 6); cctx.lineTo(x, ROLL_H - 6); cctx.stroke();
+  }
+
+  // row labels + separators
+  cctx.font = '10.5px ui-monospace, Menlo, monospace';
+  cctx.textAlign = 'right';
+  for (const p of LEAD_PITCHES) { cctx.fillStyle = 'rgba(63,224,197,0.75)'; cctx.fillText(p, x0 - 8, rowY['L:' + p] + ROW_H / 2 + 3.5); }
+  for (const p of BASS_PITCHES) { cctx.fillStyle = 'rgba(255,180,84,0.75)'; cctx.fillText(p, x0 - 8, rowY['B:' + p] + ROW_H / 2 + 3.5); }
+  cctx.fillStyle = 'rgba(233,238,248,0.55)';
+  cctx.fillText('Kick', x0 - 8, rowY['D:kick'] + ROW_H / 2 + 3.5);
+  cctx.fillText('Snare', x0 - 8, rowY['D:snare'] + ROW_H / 2 + 3.5);
+  cctx.fillText('Hat', x0 - 8, rowY['D:hat'] + ROW_H / 2 + 3.5);
+
+  // section labels above lead/bass blocks
+  cctx.textAlign = 'left';
+  cctx.fillStyle = 'rgba(63,224,197,0.5)';
+  cctx.fillText('LEAD', x0 + 2, TOP - 12);
+  cctx.fillStyle = 'rgba(255,180,84,0.5)';
+  cctx.fillText('BASS', x0 + 2, rowY['B:' + BASS_PITCHES[0]] - 4);
+
+  // notes
+  for (const ev of EVENTS) {
+    let row, color;
+    if (ev.part === 'lead') { row = rowY['L:' + ev.label]; color = PART_COLOR.lead; }
+    else if (ev.part === 'bass') { row = rowY['B:' + ev.label]; color = PART_COLOR.bass; }
+    else { row = rowY['D:' + ev.part]; color = PART_COLOR[ev.part]; }
+    if (row === undefined) continue;
+    const a = X(ev.t), b2 = X(ev.t + ev.dur);
+    const active = pos >= 0 && pos >= ev.t && pos < ev.t + ev.dur + 0.02;
+    const nh = ROW_H - 4;
+    if (active) {
+      cctx.save();
+      cctx.shadowColor = color;
+      cctx.shadowBlur = 12;
+      cctx.fillStyle = mix(color, '#ffffff', 0.45);
+      rr(a + 1, row + 2, Math.max(b2 - a - 2, 3), nh, 3);
+      cctx.fill();
+      cctx.restore();
+    } else {
+      cctx.fillStyle = mix(color, '#0d1322', 0.45);
+      rr(a + 1, row + 2, Math.max(b2 - a - 2, 3), nh, 3);
+      cctx.fill();
+      cctx.strokeStyle = mix(color, '#0d1322', 0.15);
+      cctx.lineWidth = 1;
+      cctx.stroke();
+    }
+  }
+
+  // playhead
+  if (pos >= 0) {
+    const x = X(pos);
+    cctx.save();
+    cctx.shadowColor = 'rgba(255,255,255,0.9)';
+    cctx.shadowBlur = 8;
+    cctx.strokeStyle = 'rgba(255,255,255,0.95)';
+    cctx.lineWidth = 2;
+    cctx.beginPath(); cctx.moveTo(x, TOP - 8); cctx.lineTo(x, ROLL_H - 4); cctx.stroke();
+    cctx.restore();
+    cctx.fillStyle = 'rgba(255,255,255,0.95)';
+    cctx.beginPath();
+    cctx.moveTo(x - 5, TOP - 8); cctx.lineTo(x + 5, TOP - 8); cctx.lineTo(x, TOP - 1);
+    cctx.closePath(); cctx.fill();
+  }
+
+  // position readout
+  if (pos >= 0) {
+    const bar = Math.floor(pos / BAR) + 1;
+    const beat = Math.floor((pos % BAR) / BEAT) + 1;
+    posEl.textContent = 'Bar ' + bar + ' · Beat ' + beat + ' · ' + pos.toFixed(1) + ' s';
+  } else {
+    posEl.textContent = '—';
+  }
+}
+
+function frame() { draw(); requestAnimationFrame(frame); }
+
+/* ---------- UI wiring ---------- */
+const playBtn = document.getElementById('play');
+function updatePlayUI() {
+  playBtn.textContent = playing ? 'Stop' : 'Play';
+  playBtn.setAttribute('aria-pressed', String(playing));
+}
+playBtn.addEventListener('click', togglePlay);
+
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space') {
+    e.preventDefault();
+    if (!e.repeat) togglePlay();
+  }
+});
+
+const mutesEl = document.getElementById('mutes');
+for (const p of PARTS) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.id = 'mute-' + p;
+  b.className = 'mute';
+  b.style.setProperty('--c', PART_COLOR[p]);
+  b.setAttribute('aria-pressed', 'false');
+  b.setAttribute('aria-label', 'Mute ' + PART_NAME[p]);
+  const dot = document.createElement('span');
+  dot.className = 'dot';
+  const lab = document.createElement('span');
+  lab.textContent = PART_NAME[p];
+  b.append(dot, lab);
+  b.addEventListener('click', () => setMute(p, !muted[p]));
+  mutesEl.appendChild(b);
+}
+
+resizeCanvas();
+frame();
+
+/* ============================================================
+   Test hook — window.musicbox.render(parts)
+   One pass of the tune (16 s, 44,100 Hz) rendered offline with
+   the exact same instruments, buses and limiter as the live
+   version. Returns Promise<AudioBuffer>.
+   ============================================================ */
+window.musicbox = {
+  render(parts) {
+    const list = (Array.isArray(parts) && parts.length) ? parts.filter(p => PARTS.includes(p)) : PARTS.slice();
+    const SR = 44100;
+    const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    const octx = new OAC(1, DUR * SR, SR);
+    const okit = buildKit(octx, list);
+    for (const ev of EVENTS) {
+      if (okit.buses[ev.part]) spawnVoice(octx, okit, ev, ev.t);
+    }
+    return octx.startRendering();
+  }
+};
+</script>
+</body>
+</html>

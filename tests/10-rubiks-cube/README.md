@@ -11,6 +11,8 @@ A 3D Rubik's cube that solves itself.
 | Nemotron 3.5 30B | [page](nemotron/index.html) · [solver](nemotron/solver.js) | 3/14 | 10 min | The page is blank. |
 | NemoChonk 95B, Mistral's server | [page](nemochonk-mistral/index.html) · [solver](nemochonk-mistral/solver.js) | **14/14** | 24 min |  |
 | NemoChonk 95B, community server | [page](nemochonk-community/index.html) · [solver](nemochonk-community/solver.js) | **14/14** | 17 min |  |
+| Qwen4 35B on Seppia, RTX 3090 | – | nothing made | 75 min | Two goes, both stopped at the 75-minute limit. |
+| Qwen4 35B on Seppia, RTX PRO 6000 | – | nothing made | 68 min | Two goes. Neither left a working solver. |
 
 ## How it is checked
 
