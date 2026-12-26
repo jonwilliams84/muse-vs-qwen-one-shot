@@ -1,5 +1,7 @@
 # Film 4: NemoChonk Nano, twice
 
+Video: https://youtu.be/4g84cY__FP8
+
 [All the results](../README.md)
 
 One model, **Mistral's NemoChonk Nano 95B A7B Preview**, doing all fourteen tests twice: once on Mistral's own server and once on the community's server. Same prompts, same time limits, same graphics card. The scores are in [the results table](../README.md).

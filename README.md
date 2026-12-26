@@ -52,7 +52,7 @@ npm run check 5 qwen     # test number, then the model's folder name
 | 1. [One shot each](films/1-one-shot-each.md) | 1 to 4 | Qwen, Muse | [Watch](https://youtu.be/Xz9tlFxj_eY) |
 | 2. [The rematch](films/2-the-rematch.md) | 5 to 8 | Qwen, Muse | [Watch](https://youtu.be/9Jybr51E_Lc) |
 | 3. [The decider](films/3-the-decider.md) | 9 to 14 | Qwen, Muse, Nemotron | [Watch](https://youtu.be/1_2dO1Y9frQ) |
-| 4. [NemoChonk Nano, twice](films/4-nemochonk-twice.md) | All 14 | NemoChonk on two servers | Coming soon |
+| 4. [NemoChonk Nano, twice](films/4-nemochonk-twice.md) | All 14 | NemoChonk on two servers | [Watch](https://youtu.be/4g84cY__FP8) |
 | 5. [£1,200 v £14,000](films/5-3090-vs-pro-6000.md) | All 14 | Qwen on two graphics cards | Coming soon |
 
 Each film's page has its winners, and how the models were run.
